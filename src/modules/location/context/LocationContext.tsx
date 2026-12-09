@@ -8,7 +8,11 @@ import { LocationCoordinates, UserLocation } from '../types';
 export interface LocationContextType {
   location: UserLocation;
   fetchLiveGpsLocation: () => Promise<UserLocation | null>;
-  setManualLocation: (shortAddress: string, fullAddress: string) => void;
+  setManualLocation: (
+    shortAddress: string,
+    fullAddress: string,
+    extra?: Partial<UserLocation>,
+  ) => void;
   isPickerVisible: boolean;
   openLocationPicker: () => void;
   closeLocationPicker: () => void;
@@ -21,6 +25,7 @@ const DEFAULT_LOCATION: UserLocation = {
   city: API_SETTINGS.defaultCity,
   state: API_SETTINGS.defaultState,
   postalCode: API_SETTINGS.defaultPostalCode,
+  country: API_SETTINGS.defaultCountry,
   coordinates: API_SETTINGS.defaultCoordinates,
   isLiveGps: false,
   isLoading: false,
@@ -70,7 +75,7 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setLocation(prev => ({
         ...prev,
         isLoading: false,
-        error: 'Location permission denied. Using default address.',
+        error: 'Location permission denied.',
       }));
       return null;
     }
@@ -86,30 +91,39 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         Geolocation.getCurrentPosition(resolve, reject, {
           enableHighAccuracy: highAccuracy,
           timeout: timeoutMs,
-          maximumAge: 10000,
+          maximumAge: 5000,
         });
       });
     };
 
     let position: any = null;
 
-    // 1. Try GPS satellite fix (5s)
+    // 1. Try high-accuracy GPS fix first (8s)
     try {
-      position = await getPosition(true, 5000);
+      position = await getPosition(true, 8000);
     } catch (gpsErr) {
       console.log('High accuracy GPS notice, attempting network provider:', gpsErr);
     }
 
-    // 2. If indoor / timeout, fallback to Network/Wi-Fi provider (works indoors in ~300ms)
+    // 2. If indoors / timeout, fallback to balanced/network location provider
     if (!position) {
       try {
         position = await getPosition(false, 10000);
       } catch (netErr) {
-        console.log('Network provider error:', netErr);
+        console.log('Network location provider error:', netErr);
       }
     }
 
-    if (!position) {
+    const rawLat = Number(position?.coords?.latitude);
+    const rawLng = Number(position?.coords?.longitude);
+    const hasValidCoords =
+      Number.isFinite(rawLat) &&
+      Number.isFinite(rawLng) &&
+      !(rawLat === 0 && rawLng === 0) &&
+      Math.abs(rawLat) <= 90 &&
+      Math.abs(rawLng) <= 180;
+
+    if (!hasValidCoords) {
       setLocation(prev => ({
         ...prev,
         isLoading: false,
@@ -120,8 +134,8 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     try {
       const coords: LocationCoordinates = {
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
+        latitude: Number(rawLat.toFixed(7)),
+        longitude: Number(rawLng.toFixed(7)),
       };
 
       const geocoded = await reverseGeocodeCoordinates(coords);
@@ -129,13 +143,15 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const updatedLocation: UserLocation = {
         formattedAddress: geocoded.formattedAddress || 'Live GPS Location',
         shortAddress: geocoded.shortAddress || 'Current GPS Location',
-        locality: geocoded.locality || geocoded.subLocality || 'Local Area',
-        subLocality: geocoded.subLocality,
-        street: geocoded.street,
-        houseNumber: geocoded.houseNumber,
-        city: geocoded.city || API_SETTINGS.defaultCity,
-        state: geocoded.state || API_SETTINGS.defaultState,
-        postalCode: geocoded.postalCode || API_SETTINGS.defaultPostalCode,
+        locality: geocoded.locality || geocoded.subLocality || '',
+        subLocality: geocoded.subLocality || '',
+        street: geocoded.street || '',
+        houseNumber: geocoded.houseNumber || '',
+        city: geocoded.city || '',
+        state: geocoded.state || '',
+        postalCode: geocoded.postalCode || '',
+        country: geocoded.country || '',
+        countryCode: geocoded.countryCode || '',
         coordinates: coords,
         isLiveGps: true,
         isLoading: false,
@@ -151,18 +167,22 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  const setManualLocation = (shortAddress: string, fullAddress: string) => {
+  const setManualLocation = (
+    shortAddress: string,
+    fullAddress: string,
+    extra?: Partial<UserLocation>,
+  ) => {
     setLocation(prev => ({
       ...prev,
+      ...extra,
       shortAddress,
       formattedAddress: fullAddress,
-      isLiveGps: false,
+      isLiveGps: extra?.isLiveGps ?? false,
       isLoading: false,
       error: null,
     }));
     setIsPickerVisible(false);
   };
-
 
   return (
     <LocationContext.Provider

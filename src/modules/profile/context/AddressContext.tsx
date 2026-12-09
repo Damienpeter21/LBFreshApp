@@ -128,17 +128,9 @@ export const AddressProvider: React.FC<{ children: React.ReactNode }> = ({ child
       throw new Error('Maximum limit of 5 addresses reached. Please delete an address to add a new one.');
     }
 
-    let newId = `addr_${Date.now()}`;
-
-    try {
-      const odooPayload = mapSavedAddressToOdooPayload(newAddr);
-      const res = await CustomerService.createCustomerAddress(partnerId, odooPayload);
-      if (res?.result) {
-        newId = String(res.result);
-      }
-    } catch (err) {
-      console.warn('Odoo createCustomerAddress error, saving locally:', err);
-    }
+    const odooPayload = mapSavedAddressToOdooPayload(newAddr);
+    const res = await CustomerService.createCustomerAddress(partnerId, odooPayload);
+    const newId = res?.result ? String(res.result) : `addr_${Date.now()}`;
 
     const addressWithId: SavedAddress = {
       ...newAddr,
@@ -160,11 +152,9 @@ export const AddressProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const updateAddress = async (id: string, updatedFields: Partial<SavedAddress>) => {
-    try {
-      const odooPayload = mapSavedAddressToOdooPayload(updatedFields);
+    const odooPayload = mapSavedAddressToOdooPayload(updatedFields);
+    if (id && !isNaN(Number(id))) {
       await CustomerService.updateCustomerAddress(id, odooPayload);
-    } catch (err) {
-      console.warn('Odoo updateCustomerAddress error, updating locally:', err);
     }
 
     setAddresses(prev =>
@@ -197,16 +187,6 @@ export const AddressProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const setDefaultAddress = async (id: string) => {
-    const target = addresses.find(a => a.id === id);
-    if (target) {
-      try {
-        const odooPayload = mapSavedAddressToOdooPayload(target);
-        await CustomerService.setDefaultAddress(partnerId, odooPayload);
-      } catch (err) {
-        console.warn('Odoo setDefaultAddress error, setting locally:', err);
-      }
-    }
-
     setAddresses(prev =>
       prev.map(item => ({
         ...item,

@@ -13,6 +13,8 @@ export interface UserLocation {
   city?: string;
   state?: string;
   postalCode?: string;
+  country?: string;
+  countryCode?: string;
   coordinates?: LocationCoordinates;
   isLiveGps: boolean;
   isLoading: boolean;

@@ -1,15 +1,18 @@
 import React from 'react';
-import { Dimensions, ScrollView, StyleSheet, View } from 'react-native';
+import { Dimensions, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Skeleton } from '../../../components';
 import { useTheme } from '../../../theme';
 import { ProductCardSkeleton } from '../../products/components/ProductCardSkeleton';
+import { getBannerDimensions } from './BannerSlider';
 
 const { width } = Dimensions.get('window');
 const GRID_CARD_WIDTH = (width - 36) / 2;
 const HORIZONTAL_CARD_WIDTH = 165;
 
 export const HomeSkeleton: React.FC = () => {
-  const { spacing, borderRadius } = useTheme();
+  const { spacing } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const { cardHeight } = getBannerDimensions(windowWidth, 2);
 
   return (
     <View style={styles.container}>
@@ -17,9 +20,14 @@ export const HomeSkeleton: React.FC = () => {
       <View style={[styles.bannerWrapper, { marginHorizontal: spacing.md }]}>
         <Skeleton
           width="100%"
-          height={145}
-          borderRadius={borderRadius.lg}
+          height={cardHeight}
+          borderRadius={20}
         />
+        <View style={styles.bannerDotsRow}>
+          <Skeleton width={22} height={5} borderRadius={3} />
+          <Skeleton width={6} height={5} borderRadius={3} />
+          <Skeleton width={6} height={5} borderRadius={3} />
+        </View>
       </View>
 
       {/* 2. Explore Categories Skeleton Chips */}
@@ -85,7 +93,15 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   bannerWrapper: {
-    marginVertical: 8,
+    marginVertical: 10,
+    paddingVertical: 4,
+  },
+  bannerDotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 10,
+    gap: 5,
   },
   categorySection: {
     marginVertical: 10,

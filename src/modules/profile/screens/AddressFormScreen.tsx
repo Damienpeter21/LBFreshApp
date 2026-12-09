@@ -20,13 +20,8 @@ import DeviceInfo from 'react-native-device-info';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { API_SETTINGS, GOOGLE_SETTINGS } from '../../../app/config';
-import {
-  AppHeader,
-  InteractiveMapPickerModal,
-  SelectedLocationData,
-  useStatusModal,
-} from '../../../components';
-import { useLocation, UserLocation } from '../../location';
+import { AppHeader, useStatusModal } from '../../../components';
+import { forwardGeocodeAddress, useLocation, UserLocation } from '../../location';
 import { useTheme } from '../../../theme';
 import { useAuth } from '../../auth';
 import { useAddress } from '../context/AddressContext';
@@ -39,56 +34,123 @@ interface AddressFormScreenProps {
   onAddressSaved: () => void;
 }
 
+const isValidCoordPair = (lat?: number | null, lng?: number | null): boolean =>
+  typeof lat === 'number' &&
+  typeof lng === 'number' &&
+  Number.isFinite(lat) &&
+  Number.isFinite(lng) &&
+  !(lat === 0 && lng === 0) &&
+  Math.abs(lat) <= 90 &&
+  Math.abs(lng) <= 180;
+
+const buildLocationSignature = (
+  area: string,
+  cityVal: string,
+  stateVal: string,
+  pinVal: string,
+): string =>
+  `${area.trim().toLowerCase()}|${cityVal.trim().toLowerCase()}|${stateVal.trim().toLowerCase()}|${pinVal.trim()}`;
+
 export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   addressToEdit,
   onBack,
   onAddressSaved,
 }) => {
   const insets = useSafeAreaInsets();
-  const { colors, borderRadius, isDark } = useTheme();
+  const { colors, borderRadius } = useTheme();
   const { user } = useAuth();
   const { location, fetchLiveGpsLocation, setManualLocation } = useLocation();
   const { addresses, addAddress, updateAddress, setDefaultAddress, selectAddress } = useAddress();
   const { showStatusModal } = useStatusModal();
 
-  const scrollViewRef = useRef<any>(null);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const isEditing = Boolean(addressToEdit);
 
-  // Form State initialized directly from addressToEdit or current active location
+  const initialUseLiveLoc = !isEditing && location.isLiveGps;
+
+  // Form State initialized from addressToEdit or live GPS (avoiding stale defaults when adding manually)
   const [receiverName, setReceiverName] = useState<string>(
-    addressToEdit?.name || user?.name || ''
+    addressToEdit?.name || user?.name || '',
   );
   const [receiverPhone, setReceiverPhone] = useState<string>(
-    addressToEdit?.phone || user?.phone || ''
+    addressToEdit?.phone || user?.phone || '',
   );
   const [pincode, setPincode] = useState<string>(
-    addressToEdit?.pincode || location.postalCode || API_SETTINGS.defaultPostalCode
+    addressToEdit?.pincode || (initialUseLiveLoc ? location.postalCode || '' : ''),
   );
   const [city, setCity] = useState<string>(
-    addressToEdit?.city || location.city || API_SETTINGS.defaultCity
+    addressToEdit?.city || (initialUseLiveLoc ? location.city || '' : ''),
   );
   const [country, setCountry] = useState<string>(
-    addressToEdit?.country || API_SETTINGS.defaultCountry || 'India'
+    addressToEdit?.country ||
+      (initialUseLiveLoc && location.country ? location.country : API_SETTINGS.defaultCountry || 'India'),
   );
   const [countryId, setCountryId] = useState<number>(
-    addressToEdit?.countryId || API_SETTINGS.defaultCountryId || 104
+    addressToEdit?.countryId || API_SETTINGS.defaultCountryId || 104,
   );
   const [state, setState] = useState<string>(
-    addressToEdit?.state || location.state || API_SETTINGS.defaultState
+    addressToEdit?.state || (initialUseLiveLoc ? location.state || '' : ''),
   );
   const [stateId, setStateId] = useState<number | undefined>(
-    addressToEdit?.stateId || API_SETTINGS.defaultStateId || 607
+    addressToEdit?.stateId,
   );
-  const [flatNo, setFlatNo] = useState<string>(addressToEdit?.flatNo || '');
+  const [flatNo, setFlatNo] = useState<string>(
+    addressToEdit?.flatNo || (initialUseLiveLoc ? location.houseNumber || '' : ''),
+  );
   const [streetArea, setStreetArea] = useState<string>(
-    addressToEdit?.streetArea || location.locality || location.shortAddress || ''
+    addressToEdit?.streetArea ||
+      (initialUseLiveLoc ? location.street || location.locality || location.shortAddress || '' : ''),
   );
   const [landmark, setLandmark] = useState<string>(addressToEdit?.landmark || '');
-  const [addressType, setAddressType] = useState<AddressType>(
-    addressToEdit?.type || 'HOME'
-  );
+  const [addressType, setAddressType] = useState<AddressType>(addressToEdit?.type || 'HOME');
   const [isDefault, setIsDefault] = useState<boolean>(
-    addressToEdit ? addressToEdit.isDefault : addresses.length === 0
+    addressToEdit ? addressToEdit.isDefault : addresses.length === 0,
+  );
+
+  // Coordinate state paired with exact address signature so manual edits auto-forward-geocode
+  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(() => {
+    if (isEditing && isValidCoordPair(addressToEdit?.latitude, addressToEdit?.longitude)) {
+      return {
+        latitude: Number(addressToEdit!.latitude!.toFixed(7)),
+        longitude: Number(addressToEdit!.longitude!.toFixed(7)),
+      };
+    }
+    if (
+      initialUseLiveLoc &&
+      isValidCoordPair(location.coordinates?.latitude, location.coordinates?.longitude)
+    ) {
+      return {
+        latitude: Number(location.coordinates!.latitude.toFixed(7)),
+        longitude: Number(location.coordinates!.longitude.toFixed(7)),
+      };
+    }
+    return null;
+  });
+
+  const [hasLiveGpsCoords, setHasLiveGpsCoords] = useState<boolean>(
+    Boolean(
+      (isEditing && isValidCoordPair(addressToEdit?.latitude, addressToEdit?.longitude)) ||
+        (initialUseLiveLoc &&
+          isValidCoordPair(location.coordinates?.latitude, location.coordinates?.longitude)),
+    ),
+  );
+
+  const gpsCoordsSignatureRef = useRef<string>(
+    isEditing && isValidCoordPair(addressToEdit?.latitude, addressToEdit?.longitude)
+      ? buildLocationSignature(
+          addressToEdit?.streetArea || '',
+          addressToEdit?.city || '',
+          addressToEdit?.state || '',
+          addressToEdit?.pincode || '',
+        )
+      : initialUseLiveLoc
+      ? buildLocationSignature(
+          location.street || location.locality || location.shortAddress || '',
+          location.city || '',
+          location.state || '',
+          location.postalCode || '',
+        )
+      : '',
   );
 
   // Odoo Country and State selection list state
@@ -100,6 +162,11 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   const [showStatePicker, setShowStatePicker] = useState<boolean>(false);
   const [countrySearch, setCountrySearch] = useState<string>('');
   const [stateSearch, setStateSearch] = useState<string>('');
+
+  const countriesListRef = useRef<OdooCountry[]>([]);
+  countriesListRef.current = countriesList;
+  const countryIdRef = useRef<number>(countryId);
+  countryIdRef.current = countryId;
 
   const initialCountryIdRef = useRef(countryId);
   const initialStateRef = useRef(state);
@@ -116,9 +183,10 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
         const fetchedCountries = await CustomerService.getCountries();
         if (isMounted && fetchedCountries.length > 0) {
           setCountriesList(fetchedCountries);
+          countriesListRef.current = fetchedCountries;
           if (!initCountryId) {
             const india = fetchedCountries.find(
-              c => c.code?.toUpperCase() === 'IN' || c.name.toLowerCase() === 'india'
+              c => c.code?.toUpperCase() === 'IN' || c.name.toLowerCase() === 'india',
             );
             if (india) {
               setCountryId(india.id);
@@ -137,7 +205,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
               s =>
                 s.name.toLowerCase() === initState.toLowerCase() ||
                 initState.toLowerCase().includes(s.name.toLowerCase()) ||
-                (s.code && initState.toUpperCase() === s.code.toUpperCase())
+                (s.code && initState.toUpperCase() === s.code.toUpperCase()),
             );
             if (matched) {
               setStateId(matched.id);
@@ -162,11 +230,26 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     };
   }, []);
 
+  // Re-match stateId cleanly whenever statesList loads or state name changes via GPS
+  useEffect(() => {
+    if (!state.trim() || statesList.length === 0) return;
+    const normalized = state.trim().toLowerCase();
+    const matched = statesList.find(
+      s =>
+        s.name.toLowerCase() === normalized ||
+        normalized.includes(s.name.toLowerCase()) ||
+        (s.code && state.trim().toUpperCase() === s.code.toUpperCase()),
+    );
+    if (matched) {
+      setStateId(matched.id);
+    }
+  }, [statesList, state]);
+
   const filteredCountries = useMemo(() => {
     if (!countrySearch.trim()) return countriesList;
     const q = countrySearch.toLowerCase();
     return countriesList.filter(
-      c => c.name.toLowerCase().includes(q) || (c.code && c.code.toLowerCase().includes(q))
+      c => c.name.toLowerCase().includes(q) || (c.code && c.code.toLowerCase().includes(q)),
     );
   }, [countriesList, countrySearch]);
 
@@ -174,7 +257,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     if (!stateSearch.trim()) return statesList;
     const q = stateSearch.toLowerCase();
     return statesList.filter(
-      s => s.name.toLowerCase().includes(q) || (s.code && s.code.toLowerCase().includes(q))
+      s => s.name.toLowerCase().includes(q) || (s.code && s.code.toLowerCase().includes(q)),
     );
   }, [statesList, stateSearch]);
 
@@ -216,33 +299,74 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   const [focusedField, setFocusedField] = useState<string | null>(null);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [isLocating, setIsLocating] = useState<boolean>(false);
-  const [gpsDetected, setGpsDetected] = useState<boolean>(Boolean(location.shortAddress));
+  const [gpsDetected, setGpsDetected] = useState<boolean>(
+    Boolean(initialUseLiveLoc && (location.street || location.shortAddress)),
+  );
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [showMapPickerModal, setShowMapPickerModal] = useState<boolean>(false);
+  const [mapZoom, setMapZoom] = useState<number>(16);
 
-  // Handle manual map picker selection
-  const handleMapPickerSelect = (selected: SelectedLocationData) => {
-    bindLocationToFields({
-      street: selected.street,
-      subLocality: selected.subLocality || selected.locality,
-      locality: selected.locality || selected.subLocality,
-      shortAddress: selected.shortAddress,
-      city: selected.city,
-      state: selected.state,
-      postalCode: selected.postalCode,
-      houseNumber: selected.houseNumber,
-      coordinates: {
-        latitude: selected.latitude,
-        longitude: selected.longitude,
-      },
-    });
-    setCoords({
-      latitude: selected.latitude,
-      longitude: selected.longitude,
-    });
+  const handleZoomIn = () => {
+    setMapZoom(prev => Math.min(prev + 1, 19));
   };
 
-  // Bind reverse-geocoded location data directly into the input fields below
+  const handleZoomOut = () => {
+    setMapZoom(prev => Math.max(prev - 1, 10));
+  };
+
+  const googleApiKey = (
+    (API_SETTINGS as any).googleMap?.key ||
+    GOOGLE_SETTINGS.mapsApiKey ||
+    'AIzaSyDfNOU_zv2QAESamCNM8UM8M1FyAXXORZc'
+  )
+    .trim()
+    .replace(/\.+$/, '');
+
+  const googleMapUri = useMemo(() => {
+    const fallbackLat = API_SETTINGS.defaultCoordinates?.latitude || 13.0827;
+    const fallbackLon = API_SETTINGS.defaultCoordinates?.longitude || 80.2707;
+    const lat = coords && isValidCoordPair(coords.latitude, coords.longitude) ? coords.latitude : fallbackLat;
+    const lon = coords && isValidCoordPair(coords.latitude, coords.longitude) ? coords.longitude : fallbackLon;
+    return `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lon}&zoom=${mapZoom}&size=640x360&scale=2&maptype=roadmap&format=png&visual_refresh=true&key=${googleApiKey}`;
+  }, [coords, mapZoom, googleApiKey]);
+
+  // Sync GPS geocoded country cleanly with Odoo countries & states
+  const syncCountryFromGeocode = async (countryName?: string, countryCode?: string) => {
+    if (!countryName && !countryCode) return;
+    let availableCountries = countriesListRef.current;
+    if (availableCountries.length === 0) {
+      try {
+        availableCountries = await CustomerService.getCountries();
+        if (availableCountries.length > 0) {
+          setCountriesList(availableCountries);
+          countriesListRef.current = availableCountries;
+        }
+      } catch {
+        return;
+      }
+    }
+    const matchedCountry = availableCountries.find(
+      c =>
+        (countryCode && c.code?.toUpperCase() === countryCode.toUpperCase()) ||
+        (countryName && c.name.toLowerCase() === countryName.toLowerCase()),
+    );
+    if (matchedCountry && matchedCountry.id !== countryIdRef.current) {
+      setCountry(matchedCountry.name);
+      setCountryId(matchedCountry.id);
+      setLoadingStates(true);
+      try {
+        const fetchedStates = await CustomerService.getStates(matchedCountry.id);
+        setStatesList(fetchedStates);
+      } catch {
+        // Keep current state name cleanly even if remote country state lookup unavailable
+      } finally {
+        setLoadingStates(false);
+      }
+    } else if (countryName && !matchedCountry) {
+      setCountry(countryName);
+    }
+  };
+
+  // Bind reverse-geocoded GPS data directly into form inputs + lock exact coordinates signature
   const bindLocationToFields = (loc: Partial<UserLocation>) => {
     const resolvedStreet =
       loc.street ||
@@ -250,50 +374,56 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
       loc.locality ||
       loc.shortAddress ||
       '';
+    const resolvedCity = loc.city || '';
+    const resolvedState = loc.state || '';
+    const resolvedPostalCode = loc.postalCode || '';
 
     if (resolvedStreet) {
       setStreetArea(resolvedStreet);
     }
-    if (loc.city) {
-      setCity(loc.city);
+    if (resolvedCity) {
+      setCity(resolvedCity);
     }
-    if (loc.state) {
-      setState(loc.state);
+    if (resolvedState) {
+      setState(resolvedState);
       const matched = statesList.find(
         s =>
-          s.name.toLowerCase() === loc.state?.toLowerCase() ||
-          loc.state?.toLowerCase().includes(s.name.toLowerCase()) ||
-          (s.code && loc.state?.toUpperCase() === s.code.toUpperCase())
+          s.name.toLowerCase() === resolvedState.toLowerCase() ||
+          resolvedState.toLowerCase().includes(s.name.toLowerCase()) ||
+          (s.code && resolvedState.toUpperCase() === s.code.toUpperCase()),
       );
-      if (matched) {
-        setStateId(matched.id);
-        setState(matched.name);
-      } else if (loc.state.toLowerCase().includes('tamil')) {
-        setStateId(607);
-      }
+      setStateId(matched ? matched.id : undefined);
     }
-    if (loc.postalCode) {
-      setPincode(loc.postalCode);
+    if (resolvedPostalCode) {
+      setPincode(resolvedPostalCode);
     }
-    if (loc.houseNumber) {
+    if (loc.houseNumber && !flatNo.trim()) {
       setFlatNo(loc.houseNumber);
     }
-    if (loc.coordinates) {
-      setCoords({
-        latitude: loc.coordinates.latitude,
-        longitude: loc.coordinates.longitude,
-      });
+    if (loc.country || loc.countryCode) {
+      syncCountryFromGeocode(loc.country, loc.countryCode).catch(() => {});
     }
 
-    setGpsDetected(true);
+    if (loc.coordinates && isValidCoordPair(loc.coordinates.latitude, loc.coordinates.longitude)) {
+      const nextLat = Number(loc.coordinates.latitude.toFixed(7));
+      const nextLng = Number(loc.coordinates.longitude.toFixed(7));
+      setCoords({ latitude: nextLat, longitude: nextLng });
+      setHasLiveGpsCoords(true);
+      gpsCoordsSignatureRef.current = buildLocationSignature(
+        resolvedStreet || streetArea,
+        resolvedCity || city,
+        resolvedState || state,
+        resolvedPostalCode || pincode,
+      );
+      setGpsDetected(true);
+    }
 
-    // Clear validation errors for auto-filled fields
     setErrors(prev => {
       const next = { ...prev };
-      delete next.streetArea;
-      delete next.city;
-      delete next.state;
-      delete next.pincode;
+      if (resolvedStreet) delete next.streetArea;
+      if (resolvedCity) delete next.city;
+      if (resolvedState) delete next.state;
+      if (resolvedPostalCode) delete next.pincode;
       if (loc.houseNumber) delete next.flatNo;
       return next;
     });
@@ -305,7 +435,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
       iconName: 'shield-checkmark-outline',
       title: 'Location Permission Needed',
       message:
-        'LBFresh requires location permission to show your current location on the map and auto-fill your delivery address.',
+        'LBFresh needs location permission to auto-fill your current delivery address and capture exact GPS coordinates.',
       confirmText: 'Open Settings',
       cancelText: 'Enter Manually',
       onConfirm: () => {
@@ -320,7 +450,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
       iconName: 'location-outline',
       title: 'Turn On Device Location',
       message:
-        'Please turn on GPS / Location service on your device to auto-detect your exact pinpoint delivery address on the map.',
+        'Please enable GPS / Location on your device to detect your current delivery address automatically.',
       confirmText: 'Open Settings',
       cancelText: 'Enter Manually',
       onConfirm: () => {
@@ -353,13 +483,12 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
         PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
       ]);
 
-      const granted =
+      return (
         results[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] ===
           PermissionsAndroid.RESULTS.GRANTED ||
         results[PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION] ===
-          PermissionsAndroid.RESULTS.GRANTED;
-
-      return granted;
+          PermissionsAndroid.RESULTS.GRANTED
+      );
     } catch (err) {
       console.warn('Permission check error:', err);
       return false;
@@ -370,7 +499,6 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     try {
       setIsLocating(true);
 
-      // 1. Check & Request Permissions
       const hasPermission = await checkAndRequestPermission();
       if (!hasPermission) {
         setIsLocating(false);
@@ -380,7 +508,6 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
         return;
       }
 
-      // 2. Check Device GPS Hardware Enabled
       let isGpsEnabled = true;
       try {
         isGpsEnabled = await DeviceInfo.isLocationEnabled();
@@ -396,16 +523,15 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
         return;
       }
 
-      // 3. Fetch Live Location & Reverse-Geocode
       const liveLoc = await fetchLiveGpsLocation();
-      if (liveLoc) {
+      if (liveLoc && isValidCoordPair(liveLoc.coordinates?.latitude, liveLoc.coordinates?.longitude)) {
         bindLocationToFields(liveLoc);
       } else if (!isAutoMount) {
         showStatusModal({
           type: 'warning',
-          title: 'Location Unavailable',
+          title: 'GPS Signal Unavailable',
           message:
-            'Could not acquire live GPS signal. Please enter your address details manually.',
+            'Could not acquire live GPS signal. Please enter your address details below—we will match coordinates automatically when you save.',
           buttonText: 'OK',
         });
       }
@@ -423,46 +549,17 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   const useCurrentLocationRef = useRef(handleUseCurrentLocation);
   useCurrentLocationRef.current = handleUseCurrentLocation;
 
-  // Auto-detect current location on mount if adding a new address
+  // Auto-detect current GPS on mount when adding a new address
   useEffect(() => {
     if (!isEditing) {
       const currentLoc = locationRef.current;
-      if (currentLoc.isLiveGps && (currentLoc.locality || currentLoc.shortAddress)) {
+      if (currentLoc.isLiveGps && (currentLoc.street || currentLoc.locality || currentLoc.shortAddress)) {
         bindLocationRef.current(currentLoc);
       } else {
         useCurrentLocationRef.current(true);
       }
     }
   }, [isEditing]);
-
-  const [coords, setCoords] = useState<{ latitude: number; longitude: number }>(() => {
-    return {
-      latitude: (addressToEdit as any)?.latitude || location.coordinates?.latitude || API_SETTINGS.defaultCoordinates?.latitude || 13.0827,
-      longitude: (addressToEdit as any)?.longitude || location.coordinates?.longitude || API_SETTINGS.defaultCoordinates?.longitude || 80.2707,
-    };
-  });
-
-  const [mapZoom, setMapZoom] = useState<number>(16);
-
-  const handleZoomIn = () => {
-    setMapZoom(prev => Math.min(prev + 1, 19));
-  };
-
-  const handleZoomOut = () => {
-    setMapZoom(prev => Math.max(prev - 1, 10));
-  };
-
-  const googleApiKey = (
-    (API_SETTINGS as any).googleMap?.key ||
-    GOOGLE_SETTINGS.mapsApiKey ||
-    'AIzaSyDfNOU_zv2QAESamCNM8UM8M1FyAXXORZc'
-  ).trim().replace(/\.+$/, '');
-
-  const googleMapUri = useMemo(() => {
-    const lat = coords.latitude || 13.0827;
-    const lon = coords.longitude || 80.2707;
-    return `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lon}&zoom=${mapZoom}&size=640x360&scale=2&maptype=roadmap&format=png&visual_refresh=true&key=${googleApiKey}`;
-  }, [coords.latitude, coords.longitude, mapZoom, googleApiKey]);
 
   // Form Validation
   const validate = () => {
@@ -476,8 +573,8 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     } else if (cleanPhone.length !== 10) {
       errs.receiverPhone = 'Enter a valid 10-digit mobile number';
     }
-    if (!pincode.trim() || pincode.replace(/\D/g, '').length !== 6) {
-      errs.pincode = 'Enter a valid 6-digit Pincode';
+    if (!pincode.trim() || pincode.replace(/\D/g, '').length < 5) {
+      errs.pincode = 'Enter a valid Pincode / ZIP';
     }
     if (!flatNo.trim()) {
       errs.flatNo = 'House / Flat / Building No. is required';
@@ -494,6 +591,69 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
     setErrors(errs);
     return Object.keys(errs).length === 0;
+  };
+
+  /**
+   * Resolves accurate latitude & longitude before persisting to API:
+   * - If live GPS (or existing edit) matches current street/city/state/pincode, keeps exact GPS coords.
+   * - If user entered or edited address fields manually, forward-geocodes the full address so API
+   *   never receives stale or mismatched coordinates.
+   */
+  const resolveCoordinatesForSave = async (): Promise<{
+    latitude?: number;
+    longitude?: number;
+    fromGps: boolean;
+  }> => {
+    const currentSignature = buildLocationSignature(streetArea, city, state, pincode);
+    if (
+      hasLiveGpsCoords &&
+      coords &&
+      isValidCoordPair(coords.latitude, coords.longitude) &&
+      currentSignature === gpsCoordsSignatureRef.current
+    ) {
+      return {
+        latitude: Number(coords.latitude.toFixed(7)),
+        longitude: Number(coords.longitude.toFixed(7)),
+        fromGps: gpsDetected,
+      };
+    }
+
+    const queries = [
+      [flatNo.trim(), streetArea.trim(), city.trim(), state.trim(), pincode.trim(), country.trim()]
+        .filter(Boolean)
+        .join(', '),
+      [streetArea.trim(), city.trim(), state.trim(), pincode.trim(), country.trim()]
+        .filter(Boolean)
+        .join(', '),
+      [city.trim(), state.trim(), pincode.trim(), country.trim()].filter(Boolean).join(', '),
+    ];
+
+    for (const q of queries) {
+      const resolved = await forwardGeocodeAddress(q);
+      if (
+        resolved?.coordinates &&
+        isValidCoordPair(resolved.coordinates.latitude, resolved.coordinates.longitude)
+      ) {
+        const finalLat = Number(resolved.coordinates.latitude.toFixed(7));
+        const finalLng = Number(resolved.coordinates.longitude.toFixed(7));
+        setCoords({ latitude: finalLat, longitude: finalLng });
+        return {
+          latitude: finalLat,
+          longitude: finalLng,
+          fromGps: false,
+        };
+      }
+    }
+
+    if (coords && isValidCoordPair(coords.latitude, coords.longitude)) {
+      return {
+        latitude: Number(coords.latitude.toFixed(7)),
+        longitude: Number(coords.longitude.toFixed(7)),
+        fromGps: false,
+      };
+    }
+
+    return { fromGps: false };
   };
 
   const handleSave = async () => {
@@ -516,6 +676,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     setIsSubmitting(true);
     try {
       const cleanPhone = receiverPhone.replace(/\D/g, '').slice(-10);
+      const resolvedGeo = await resolveCoordinatesForSave();
 
       if (isEditing && addressToEdit) {
         await updateAddress(addressToEdit.id, {
@@ -527,13 +688,13 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           landmark: landmark.trim() || undefined,
           city: city.trim(),
           state: state.trim(),
-          stateId: stateId || 607,
+          stateId,
           country: country.trim() || 'India',
           countryId: countryId || 104,
           type: addressType,
           isDefault,
-          latitude: coords.latitude,
-          longitude: coords.longitude,
+          latitude: resolvedGeo.latitude,
+          longitude: resolvedGeo.longitude,
         });
         if (isDefault) {
           await setDefaultAddress(addressToEdit.id);
@@ -549,13 +710,13 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           landmark: landmark.trim() || undefined,
           city: city.trim(),
           state: state.trim(),
-          stateId: stateId || 607,
+          stateId,
           country: country.trim() || 'India',
           countryId: countryId || 104,
           type: addressType,
           isDefault,
-          latitude: coords.latitude,
-          longitude: coords.longitude,
+          latitude: resolvedGeo.latitude,
+          longitude: resolvedGeo.longitude,
         });
         selectAddress(saved.id);
         if (isDefault) {
@@ -563,10 +724,20 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
         }
       }
 
-      // Sync active global location state
+      // Sync active global location state with saved address + accurate coords
       const shortAddr = `${flatNo.trim()}, ${streetArea.trim()}`;
       const fullAddr = `${flatNo.trim()}, ${landmark ? landmark.trim() + ', ' : ''}${streetArea.trim()}, ${city.trim()}, ${state.trim()} - ${pincode.trim()}`;
-      setManualLocation(shortAddr, fullAddr);
+      setManualLocation(shortAddr, fullAddr, {
+        locality: streetArea.trim(),
+        city: city.trim(),
+        state: state.trim(),
+        postalCode: pincode.trim(),
+        country: country.trim() || 'India',
+        isLiveGps: resolvedGeo.fromGps,
+        ...(resolvedGeo.latitude !== undefined && resolvedGeo.longitude !== undefined
+          ? { coordinates: { latitude: resolvedGeo.latitude, longitude: resolvedGeo.longitude } }
+          : {}),
+      });
 
       showStatusModal({
         type: 'success',
@@ -585,6 +756,49 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
       });
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const currentAddressMatchesGps =
+    hasLiveGpsCoords &&
+    gpsDetected &&
+    buildLocationSignature(streetArea, city, state, pincode) === gpsCoordsSignatureRef.current;
+
+  const statusText = isLocating
+    ? 'DETECTING CURRENT GPS...'
+    : currentAddressMatchesGps
+    ? 'CURRENT GPS DETECTED'
+    : 'ADDRESS LOCATION';
+
+  const statusDotStyle = isLocating
+    ? { backgroundColor: colors.primary }
+    : currentAddressMatchesGps
+    ? styles.statusDotGreen
+    : { backgroundColor: colors.textTertiary };
+
+  const coordsLabel =
+    coords && isValidCoordPair(coords.latitude, coords.longitude)
+      ? `${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`
+      : null;
+
+  // Update map preview coordinates cleanly when user types a complete pincode/city manually
+  const handleManualLocationBlur = async () => {
+    setFocusedField(null);
+    const sig = buildLocationSignature(streetArea, city, state, pincode);
+    if (hasLiveGpsCoords && sig === gpsCoordsSignatureRef.current) return;
+    if (pincode.trim().length < 5 && !city.trim()) return;
+
+    const query = [streetArea.trim(), city.trim(), state.trim(), pincode.trim(), country.trim()]
+      .filter(Boolean)
+      .join(', ');
+    if (!query) return;
+
+    const resolved = await forwardGeocodeAddress(query);
+    if (resolved?.coordinates && isValidCoordPair(resolved.coordinates.latitude, resolved.coordinates.longitude)) {
+      setCoords({
+        latitude: Number(resolved.coordinates.latitude.toFixed(7)),
+        longitude: Number(resolved.coordinates.longitude.toFixed(7)),
+      });
     }
   };
 
@@ -608,23 +822,18 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* 🗺️ Interactive Delivery Map View Preview Card */}
+          {/* Map Preview Card with Use Current GPS Only (No Pinpoint / Map Picker) */}
           <View
             style={[
               styles.mapCard,
               {
                 backgroundColor: colors.surface,
-                borderColor: gpsDetected ? colors.primary : colors.border,
+                borderColor: currentAddressMatchesGps ? colors.primary : colors.border,
               },
             ]}
           >
-            {/* Map Canvas with Pin & Controls - Tap to open interactive pinpoint map */}
-            <TouchableOpacity
-              activeOpacity={0.92}
-              onPress={() => setShowMapPickerModal(true)}
-              style={[styles.mapCanvas, isDark ? styles.mapCanvasDark : styles.mapCanvasLight]}
-            >
-              {/* Google Maps Layer */}
+            {/* Non-interactive Map Preview Canvas */}
+            <View style={[styles.mapCanvas, { backgroundColor: colors.surfaceVariant }]}>
               <Image
                 key={googleMapUri}
                 source={{ uri: googleMapUri }}
@@ -632,20 +841,22 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                 resizeMode="cover"
               />
 
-              {/* Top Map Badges */}
+              {/* Top Map Status Bar */}
               <View style={styles.mapTopBar}>
                 <View style={[styles.mapBadge, styles.mapBadgeOverlay]}>
-                  <View style={[styles.statusDot, styles.statusDotGreen]} />
-                  <Text style={styles.mapBadgeText}>DELIVERY LOCATION PIN</Text>
+                  <View style={[styles.statusDot, statusDotStyle]} />
+                  <Text style={styles.mapBadgeText}>{statusText}</Text>
                 </View>
 
-                <View style={[styles.tapToPinBadge, { backgroundColor: colors.primary }]}>
-                  <Ionicons name="hand-left-outline" size={11} color="#FFFFFF" style={styles.gap4} />
-                  <Text style={styles.tapToPinBadgeText}>Tap to Pinpoint</Text>
-                </View>
+                {coordsLabel ? (
+                  <View style={[styles.mapBadge, styles.mapBadgeOverlay]}>
+                    <Ionicons name="checkmark-circle" size={11} color="#10B981" style={styles.gap4} />
+                    <Text style={styles.mapBadgeText}>{coordsLabel}</Text>
+                  </View>
+                ) : null}
               </View>
 
-              {/* Centered Animated Pin Marker */}
+              {/* Centered Location Marker */}
               <View pointerEvents="none" style={styles.centerPinContainer}>
                 <View style={[styles.pinPulseRing, { backgroundColor: `${colors.primary}30` }]} />
                 <View style={[styles.pinCircle, { backgroundColor: colors.primary }]}>
@@ -678,10 +889,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                 activeOpacity={0.85}
                 onPress={() => handleUseCurrentLocation(false)}
                 disabled={isLocating}
-                style={[
-                  styles.locateFloatingBtn,
-                  { backgroundColor: colors.primary },
-                ]}
+                style={[styles.locateFloatingBtn, { backgroundColor: colors.primary }]}
               >
                 {isLocating ? (
                   <ActivityIndicator size="small" color={colors.onPrimary} />
@@ -689,71 +897,65 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   <Ionicons name="navigate" size={18} color={colors.onPrimary} />
                 )}
               </TouchableOpacity>
-            </TouchableOpacity>
+            </View>
 
-            {/* Address Details Under Map */}
+            {/* Address Summary & Single Use Current GPS Action */}
             <View style={styles.mapAddressInfoBox}>
-              <View style={styles.locationHeroTopRow}>
-                <View style={[styles.locationIconBadge, { backgroundColor: `${colors.primary}16` }]}>
-                  <Ionicons name="navigate-circle" size={26} color={colors.primary} />
+              <View style={styles.gpsSummaryRow}>
+                <View style={[styles.locationIconBadge, { backgroundColor: `${colors.primary}14` }]}>
+                  {isLocating ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <Ionicons
+                      name={currentAddressMatchesGps ? 'navigate' : 'location'}
+                      size={20}
+                      color={colors.primary}
+                    />
+                  )}
                 </View>
 
                 <View style={styles.locationHeroTextCol}>
                   <View style={styles.detectedPill}>
-                    <View style={[styles.statusDot, gpsDetected ? styles.statusDotGreen : { backgroundColor: colors.primary }]} />
+                    <View style={[styles.statusDot, statusDotStyle]} />
                     <Text style={[styles.detectedPillText, { color: colors.primary }]}>
-                      {gpsDetected ? 'SELECTED LOCATION' : 'DELIVERY PINPOINT'}
+                      {statusText}
                     </Text>
                   </View>
 
                   <Text style={[styles.locationTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-                    {streetArea || location.locality || location.shortAddress || 'Select Delivery Location'}
+                    {isLocating
+                      ? 'Acquiring GPS position...'
+                      : streetArea || location.locality || 'Auto-detect delivery address'}
                   </Text>
 
                   <Text style={[styles.locationSubtitle, { color: colors.textSecondary }]} numberOfLines={2}>
-                    {city ? `${city}, ${state} - ${pincode}` : 'Auto-fill address inputs from your current GPS'}
+                    {city
+                      ? `${city}${state ? `, ${state}` : ''}${pincode ? ` - ${pincode}` : ''}`
+                      : 'Tap Use Current GPS to fill street, city, state & pincode'}
                   </Text>
                 </View>
               </View>
 
-              {/* Action Buttons: Manual Pin & Auto Detect GPS */}
-              <View style={styles.mapActionsRow}>
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  onPress={() => setShowMapPickerModal(true)}
-                  style={[
-                    styles.pinOnMapButton,
-                    {
-                      backgroundColor: colors.primary,
-                    },
-                  ]}
-                >
-                  <Ionicons name="location" size={16} color="#FFFFFF" style={styles.gap6} />
-                  <Text style={styles.pinOnMapButtonText}>
-                    Pin Location on Map
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  onPress={() => handleUseCurrentLocation(false)}
-                  disabled={isLocating}
-                  style={[
-                    styles.autoFillButton,
-                    {
-                      backgroundColor: colors.surfaceVariant,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <Ionicons name="navigate-outline" size={15} color={colors.primary} style={styles.gap5} />
-                  <Text style={[styles.autoFillButtonText, { color: colors.primary }]}>
-                    {isLocating ? 'Detecting...' : 'Use Current GPS'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => handleUseCurrentLocation(false)}
+                disabled={isLocating}
+                style={[
+                  styles.useGpsPrimaryBtn,
+                  isLocating ? styles.useGpsBtnDisabled : styles.opacityFull,
+                  { backgroundColor: colors.primary },
+                ]}
+              >
+                {isLocating ? (
+                  <ActivityIndicator size="small" color={colors.onPrimary} style={styles.gap8} />
+                ) : (
+                  <Ionicons name="locate" size={17} color={colors.onPrimary} style={styles.gap8} />
+                )}
+                <Text style={[styles.useGpsPrimaryBtnText, { color: colors.onPrimary }]}>
+                  {isLocating ? 'Detecting Current GPS...' : 'Use Current GPS'}
+                </Text>
+              </TouchableOpacity>
             </View>
-
           </View>
 
           {/* Section 1: Contact Details */}
@@ -900,7 +1102,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                     maxLength={6}
                     value={pincode}
                     onFocus={() => setFocusedField('pincode')}
-                    onBlur={() => setFocusedField(null)}
+                    onBlur={handleManualLocationBlur}
                     onChangeText={text => {
                       const clean = text.replace(/\D/g, '');
                       setPincode(clean);
@@ -944,7 +1146,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                     placeholderTextColor={colors.inputPlaceholder}
                     value={city}
                     onFocus={() => setFocusedField('city')}
-                    onBlur={() => setFocusedField(null)}
+                    onBlur={handleManualLocationBlur}
                     onChangeText={text => {
                       setCity(text);
                       if (errors.city) setErrors(prev => ({ ...prev, city: '' }));
@@ -961,7 +1163,6 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
             {/* Country & State */}
             <View style={styles.twoColRow}>
-              {/* Country */}
               <View style={[styles.inputGroup, styles.halfFieldLeft]}>
                 <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
                   Country <Text style={{ color: colors.error }}>*</Text>
@@ -996,7 +1197,6 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                 </TouchableOpacity>
               </View>
 
-              {/* State */}
               <View style={[styles.inputGroup, styles.halfFieldRight]}>
                 <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
                   State <Text style={{ color: colors.error }}>*</Text>
@@ -1117,7 +1317,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   placeholderTextColor={colors.inputPlaceholder}
                   value={streetArea}
                   onFocus={() => setFocusedField('streetArea')}
-                  onBlur={() => setFocusedField(null)}
+                  onBlur={handleManualLocationBlur}
                   onChangeText={text => {
                     setStreetArea(text);
                     if (errors.streetArea) setErrors(prev => ({ ...prev, streetArea: '' }));
@@ -1164,7 +1364,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
             </View>
           </View>
 
-          {/* Section 3: Type of Address (Flipkart exact style) */}
+          {/* Section 3: Type of Address */}
           <View style={[styles.formCard, styles.formCardSpaced, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.sectionHeaderRow}>
               <View style={[styles.sectionIconCircle, { backgroundColor: `${colors.primary}12` }]}>
@@ -1245,7 +1445,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           </View>
         </ScrollView>
 
-        {/* Sticky Bottom Flipkart Style Primary Action Button */}
+        {/* Sticky Bottom Primary Action Button */}
         <View
           style={[
             styles.bottomStickyBar,
@@ -1297,16 +1497,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
         </View>
       </KeyboardAvoidingView>
 
-      {/* ── Interactive Google Map Picker Modal ── */}
-      <InteractiveMapPickerModal
-        visible={showMapPickerModal}
-        initialLocation={coords}
-        initialAddressText={streetArea ? `${streetArea}, ${city}` : undefined}
-        onClose={() => setShowMapPickerModal(false)}
-        onSelectLocation={handleMapPickerSelect}
-      />
-
-      {/* ── Country Picker Modal ── */}
+      {/* Country Picker Modal */}
       <Modal
         visible={showCountryPicker}
         transparent
@@ -1318,7 +1509,6 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           style={styles.pickerModalOverlay}
         >
           <View style={[styles.pickerModalCard, { backgroundColor: colors.surface }]}>
-            {/* Header */}
             <View style={[styles.pickerModalHeader, { borderBottomColor: colors.border }]}>
               <View style={styles.flexRowCenter}>
                 <Ionicons name="globe-outline" size={20} color={colors.primary} style={styles.gap8} />
@@ -1335,7 +1525,6 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
               </TouchableOpacity>
             </View>
 
-            {/* Search Box */}
             <View style={[styles.pickerSearchContainer, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
               <Ionicons name="search" size={17} color={colors.textTertiary} style={styles.gap8} />
               <TextInput
@@ -1353,7 +1542,6 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
               ) : null}
             </View>
 
-            {/* List */}
             {loadingLocations && countriesList.length === 0 ? (
               <View style={styles.pickerLoadingBox}>
                 <ActivityIndicator size="small" color={colors.primary} />
@@ -1407,7 +1595,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* ── State Picker Modal ── */}
+      {/* State Picker Modal */}
       <Modal
         visible={showStatePicker}
         transparent
@@ -1419,7 +1607,6 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           style={styles.pickerModalOverlay}
         >
           <View style={[styles.pickerModalCard, { backgroundColor: colors.surface }]}>
-            {/* Header */}
             <View style={[styles.pickerModalHeader, { borderBottomColor: colors.border }]}>
               <View style={styles.flexRowCenter}>
                 <Ionicons name="map-outline" size={20} color={colors.primary} style={styles.gap8} />
@@ -1436,7 +1623,6 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
               </TouchableOpacity>
             </View>
 
-            {/* Search Box */}
             <View style={[styles.pickerSearchContainer, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
               <Ionicons name="search" size={17} color={colors.textTertiary} style={styles.gap8} />
               <TextInput
@@ -1454,7 +1640,6 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
               ) : null}
             </View>
 
-            {/* List */}
             {loadingStates && statesList.length === 0 ? (
               <View style={styles.pickerLoadingBox}>
                 <ActivityIndicator size="small" color={colors.primary} />
@@ -1531,55 +1716,22 @@ const styles = StyleSheet.create({
     elevation: 3.5,
   },
   mapCanvas: {
-    height: 200,
+    height: 195,
     width: '100%',
     position: 'relative',
     overflow: 'hidden',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  mapTilesAnchor: {
-    ...StyleSheet.absoluteFill,
-    overflow: 'hidden',
-  },
-  mapTileImage: {
-    position: 'absolute',
-    width: 256,
-    height: 256,
-  },
-  mapErrorFallback: {
-    ...StyleSheet.absoluteFill,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
-    zIndex: 3,
-  },
-  mapErrorText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    marginTop: 6,
-    marginBottom: 8,
-  },
-  retryMapBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 6,
-  },
-  retryMapBtnText: {
-    color: '#ffffff',
-    fontSize: 11.5,
-    fontWeight: '800',
-  },
   mapTopBar: {
     position: 'absolute',
     top: 10,
     left: 10,
-    right: 50,
+    right: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 6,
     zIndex: 10,
   },
   mapBadge: {
@@ -1589,25 +1741,14 @@ const styles = StyleSheet.create({
     paddingVertical: 4.5,
     borderRadius: 12,
   },
+  mapBadgeOverlay: {
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+  },
   mapBadgeText: {
-    color: '#ffffff',
+    color: '#FFFFFF',
     fontSize: 9.5,
     fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-  mapTypeToggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 4.5,
-    borderRadius: 12,
-    marginLeft: 6,
-  },
-  mapTypeToggleText: {
-    color: '#ffffff',
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    letterSpacing: 0.5,
   },
   centerPinContainer: {
     alignItems: 'center',
@@ -1681,37 +1822,40 @@ const styles = StyleSheet.create({
   mapAddressInfoBox: {
     padding: 14,
   },
-  locationHeroTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 10,
-  },
-  locationIconBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 10,
-  },
-  locationHeroTextCol: {
-    flex: 1,
-  },
   detectedPill: {
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 3,
   },
   statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginRight: 5,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    marginRight: 6,
+  },
+  statusDotGreen: {
+    backgroundColor: '#10B981',
   },
   detectedPillText: {
     fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0.6,
+  },
+  gpsSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  locationIconBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  locationHeroTextCol: {
+    flex: 1,
   },
   locationTitle: {
     fontSize: 15,
@@ -1719,63 +1863,34 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   locationSubtitle: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '500',
     marginTop: 2,
-    lineHeight: 16,
+    lineHeight: 17,
   },
-  autoFillButton: {
-    flex: 1,
+  useGpsPrimaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 9.5,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  autoFillButtonText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  mapActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 4,
-  },
-  pinOnMapButton: {
-    flex: 1.15,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    elevation: 2,
+    paddingVertical: 11.5,
+    paddingHorizontal: 14,
+    borderRadius: 10,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-  },
-  pinOnMapButtonText: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  tapToPinBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 7,
-    paddingVertical: 4,
-    borderRadius: 12,
+    shadowOpacity: 0.14,
+    shadowRadius: 4,
     elevation: 2,
   },
-  tapToPinBadgeText: {
-    color: '#ffffff',
-    fontSize: 9.5,
+  useGpsBtnDisabled: {
+    opacity: 0.72,
+  },
+  opacityFull: {
+    opacity: 1,
+  },
+  useGpsPrimaryBtnText: {
+    fontSize: 13.5,
     fontWeight: '800',
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
   },
   formCard: {
     padding: 16,
@@ -1987,23 +2102,8 @@ const styles = StyleSheet.create({
   flexOne: {
     flex: 1,
   },
-  mapCanvasDark: {
-    backgroundColor: '#1e293b',
-  },
-  mapCanvasLight: {
-    backgroundColor: '#e2e8f0',
-  },
-  mapBadgeOverlay: {
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
-  },
-  statusDotGreen: {
-    backgroundColor: '#10B981',
-  },
   gap4: {
     marginRight: 4,
-  },
-  gap5: {
-    marginRight: 5,
   },
   gap6: {
     marginRight: 6,

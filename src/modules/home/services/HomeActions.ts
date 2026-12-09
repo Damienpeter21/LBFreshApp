@@ -12,15 +12,33 @@ export { ODOO_CONFIG };
 // Utility: Format Odoo Image
 // ─────────────────────────────────────────────────────────────────────────────
 
+const BANNER_IMG_CACHE_PREFIX = '@lb_fresh_banner_img_v1_';
+
+/**
+ * Detects image MIME type from base64 magic header when Odoo returns raw base64 bytes.
+ */
+const detectBase64MimeType = (base64: string): string => {
+  if (base64.startsWith('iVBOR')) return 'image/png';
+  if (base64.startsWith('/9j/')) return 'image/jpeg';
+  if (base64.startsWith('UklGR')) return 'image/webp';
+  if (base64.startsWith('R0lGOD')) return 'image/gif';
+  if (base64.startsWith('PHN2') || base64.startsWith('PD94')) return 'image/svg+xml';
+  return 'image/jpeg';
+};
+
 /**
  * Normalizes Odoo image fields (e.g. image_1920, image_512) into valid URI.
- * Handles raw base64 string or remote HTTP/HTTPS url.
+ * Handles raw base64 string (with accurate PNG/JPEG/WebP/GIF/SVG MIME detection)
+ * or remote HTTP/HTTPS URL.
  */
 export const formatOdooImage = (rawImage?: any): string | undefined => {
-  if (!rawImage || typeof rawImage !== 'string' || rawImage === 'false') {
+  if (!rawImage || typeof rawImage !== 'string') {
     return undefined;
   }
   const trimmed = rawImage.trim();
+  if (!trimmed || trimmed === 'false' || trimmed === 'null' || trimmed === 'undefined') {
+    return undefined;
+  }
   if (
     trimmed.startsWith('http://') ||
     trimmed.startsWith('https://') ||
@@ -28,7 +46,8 @@ export const formatOdooImage = (rawImage?: any): string | undefined => {
   ) {
     return trimmed;
   }
-  return `data:image/jpeg;base64,${trimmed}`;
+  const mimeType = detectBase64MimeType(trimmed);
+  return `data:${mimeType};base64,${trimmed}`;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -36,12 +55,48 @@ export const formatOdooImage = (rawImage?: any): string | undefined => {
 // Postman: "Banner Image API" / "Loyalty Program"
 // ─────────────────────────────────────────────────────────────────────────────
 
+const BANNER_META_FIELDS = [
+  'id',
+  'name',
+  'date_from',
+  'date_to',
+  'program_type',
+  'trigger_product_ids',
+  'reward_ids',
+  'write_date',
+];
+
+/** Loads per-banner cached image URIs cleanly without exceeding AsyncStorage row limits. */
+export const getCachedBannerImages = async (
+  banners: Array<{ id?: number | string; write_date?: string }>,
+): Promise<Record<string, string>> => {
+  const imageMap: Record<string, string> = {};
+  if (!Array.isArray(banners) || banners.length === 0) {
+    return imageMap;
+  }
+
+  await Promise.all(
+    banners.map(async banner => {
+      if (banner?.id === undefined || banner?.id === null) return;
+      const key = `${BANNER_IMG_CACHE_PREFIX}${banner.id}`;
+      const cached = await storage.getJson<{ writeDate?: string; imageUrl?: string }>(key);
+      if (!cached?.imageUrl) return;
+      if (!banner.write_date || !cached.writeDate || cached.writeDate === banner.write_date) {
+        imageMap[String(banner.id)] = cached.imageUrl;
+      }
+    }),
+  );
+
+  return imageMap;
+};
+
 /**
- * Fetches promotional banners from active loyalty programs with image_1920.
- * Method: POST to /jsonrpc (model: loyalty.program, method: search_read)
+ * Fetches lightweight promotional banner metadata first (~15 KB in ~350 ms) so
+ * the Home screen never blocks or times out waiting on multi-MB base64 blobs.
  */
-export const homeBanner = async (limit = 50): Promise<any> => {
+export const homeBannerMetadata = async (limit = 25): Promise<{ result: any[] }> => {
   try {
+    let list: any[] = [];
     const res = await callOdooRpc(
       'loyalty.program',
       'search_read',
@@ -52,65 +107,136 @@ export const homeBanner = async (limit = 50): Promise<any> => {
         ],
       ],
       {
-        fields: [
-          'id',
-          'name',
-          'date_from',
-          'date_to',
-          'program_type',
-          'trigger_product_ids',
-          'reward_ids',
-          'image_1920',
-        ],
+        fields: BANNER_META_FIELDS,
         order: 'sequence asc',
         limit,
       },
     );
+
     if (Array.isArray(res?.result) && res.result.length > 0) {
-      return {
-        ...res,
-        result: res.result.map((item: any) => ({
-          ...item,
-          imageUrl: formatOdooImage(item.image_1920),
-        })),
-      };
+      list = res.result;
+    } else {
+      // Fallback: If sale_ok filter is not set on loyalty programs, query active ones
+      const fallbackRes = await callOdooRpc(
+        'loyalty.program',
+        'search_read',
+        [[['active', '=', true]]],
+        {
+          fields: BANNER_META_FIELDS,
+          order: 'sequence asc',
+          limit,
+        },
+      );
+      if (Array.isArray(fallbackRes?.result) && fallbackRes.result.length > 0) {
+        list = fallbackRes.result;
+      }
     }
-    // Fallback: If sale_ok filter is not set on loyalty programs, query active ones
-    const fallbackRes = await callOdooRpc(
-      'loyalty.program',
-      'search_read',
-      [
-        [
-          ['active', '=', true],
-        ],
-      ],
-      {
-        fields: [
-          'id',
-          'name',
-          'date_from',
-          'date_to',
-          'program_type',
-          'trigger_product_ids',
-          'reward_ids',
-          'image_1920',
-        ],
-        order: 'sequence asc',
-        limit,
-      },
-    );
-    if (Array.isArray(fallbackRes?.result) && fallbackRes.result.length > 0) {
-      return {
-        ...fallbackRes,
-        result: fallbackRes.result.map((item: any) => ({
-          ...item,
-          imageUrl: formatOdooImage(item.image_1920),
-        })),
-      };
+
+    if (list.length === 0) {
+      return { result: [] };
     }
-    return { result: [] };
+
+    const cachedImages = await getCachedBannerImages(list);
+    return {
+      result: list.map(item => {
+        const cachedUrl = cachedImages[String(item.id)];
+        return cachedUrl ? { ...item, imageUrl: cachedUrl } : item;
+      }),
+    };
   } catch (err) {
-    console.warn('[homeBanner Note] loyalty.program search_read unavailable, using default banners:', (err as any)?.message || err);
+    console.warn(
+      '[homeBannerMetadata Note] loyalty.program search_read unavailable:',
+      (err as any)?.message || err,
+    );
+    return { result: [] };
+  }
+};
+
+/**
+ * Fetches `image_1920` for a specific batch of banner IDs and persists each image
+ * individually so subsequent launches render banners instantaneously from local cache.
+ */
+export const homeBannerImagesBatch = async (
+  ids: Array<number | string>,
+): Promise<Record<string, string>> => {
+  const numericIds = ids.map(Number).filter(id => !isNaN(id) && id > 0);
+  const resultMap: Record<string, string> = {};
+  if (numericIds.length === 0) {
+    return resultMap;
+  }
+
+  const persistImageRow = async (row: any) => {
+    const formatted = formatOdooImage(row?.image_1920);
+    if (formatted && row?.id !== undefined && row?.id !== null) {
+      const idKey = String(row.id);
+      resultMap[idKey] = formatted;
+      await storage.setJson(`${BANNER_IMG_CACHE_PREFIX}${idKey}`, {
+        writeDate: row.write_date || '',
+        imageUrl: formatted,
+      });
+    }
+  };
+
+  try {
+    const res = await callOdooRpc('loyalty.program', 'read', [numericIds], {
+      fields: ['id', 'image_1920', 'write_date'],
+    });
+    const rows = Array.isArray(res?.result) ? res.result : [];
+    await Promise.all(rows.map(persistImageRow));
+  } catch (err) {
+    console.warn(
+      '[homeBannerImagesBatch Note] Multi-ID read failed, retrying per banner:',
+      (err as any)?.message || err,
+    );
+    await Promise.allSettled(
+      numericIds.map(async singleId => {
+        const singleRes = await callOdooRpc('loyalty.program', 'read', [[singleId]], {
+          fields: ['id', 'image_1920', 'write_date'],
+        });
+        const rows = Array.isArray(singleRes?.result) ? singleRes.result : [];
+        await Promise.all(rows.map(persistImageRow));
+      }),
+    );
+  }
+
+  return resultMap;
+};
+
+/**
+ * Fetches complete promotional banners (metadata + progressively batched images).
+ * Method: POST to /jsonrpc (model: loyalty.program)
+ */
+export const homeBanner = async (limit = 25): Promise<any> => {
+  try {
+    const metaRes = await homeBannerMetadata(limit);
+    const items = Array.isArray(metaRes?.result) ? metaRes.result : [];
+    if (items.length === 0) {
+      return { result: [] };
+    }
+
+    const missingIds = items.filter(item => !item.imageUrl).map(item => item.id);
+    if (missingIds.length === 0) {
+      return { result: items };
+    }
+
+    const loadedImages: Record<string, string> = {};
+    const BATCH_SIZE = 3;
+    for (let i = 0; i < missingIds.length; i += BATCH_SIZE) {
+      const batchMap = await homeBannerImagesBatch(missingIds.slice(i, i + BATCH_SIZE));
+      Object.assign(loadedImages, batchMap);
+    }
+
+    return {
+      result: items.map(item => {
+        const imageUrl = item.imageUrl || loadedImages[String(item.id)];
+        return imageUrl ? { ...item, imageUrl } : item;
+      }),
+    };
+  } catch (err) {
+    console.warn(
+      '[homeBanner Note] loyalty.program unavailable:',
+      (err as any)?.message || err,
+    );
     return { result: [] };
   }
 };

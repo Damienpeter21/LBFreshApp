@@ -282,11 +282,22 @@ export class CustomerService {
       ...(payload.mobile ? { mobile: payload.mobile } : {}),
     };
 
-    if (payload.latitude !== undefined && payload.latitude !== null && !isNaN(Number(payload.latitude))) {
-      partnerData.latitude = String(payload.latitude);
+    const latRaw = payload.latitude ?? payload.partner_latitude;
+    const lonRaw = payload.longitude ?? payload.partner_longitude;
+    const latNum = latRaw !== undefined && latRaw !== null && Number.isFinite(Number(latRaw)) && Number(latRaw) !== 0
+      ? Number(Number(latRaw).toFixed(7))
+      : undefined;
+    const lonNum = lonRaw !== undefined && lonRaw !== null && Number.isFinite(Number(lonRaw)) && Number(lonRaw) !== 0
+      ? Number(Number(lonRaw).toFixed(7))
+      : undefined;
+
+    if (latNum !== undefined) {
+      partnerData.latitude = latNum;
+      partnerData.partner_latitude = latNum;
     }
-    if (payload.longitude !== undefined && payload.longitude !== null && !isNaN(Number(payload.longitude))) {
-      partnerData.longitude = String(payload.longitude);
+    if (lonNum !== undefined) {
+      partnerData.longitude = lonNum;
+      partnerData.partner_longitude = lonNum;
     }
 
     const cId = payload.country_id ?? payload.countryId;
@@ -305,24 +316,22 @@ export class CustomerService {
       return await callOdooRpc('res.partner', 'create', [partnerData]);
     } catch (rpcErr: any) {
       const errStr = String(rpcErr?.message || rpcErr || '');
-      // Fallback if backend model expects float or partner_latitude
       if (errStr.includes('latitude') || errStr.includes('longitude')) {
-        const fallbackData = { ...partnerData };
-        if (payload.latitude !== undefined) fallbackData.latitude = Number(payload.latitude);
-        if (payload.longitude !== undefined) fallbackData.longitude = Number(payload.longitude);
+        const onlyGeoData = { ...partnerData };
+        delete onlyGeoData.latitude;
+        delete onlyGeoData.longitude;
         try {
-          return await callOdooRpc('res.partner', 'create', [fallbackData]);
+          return await callOdooRpc('res.partner', 'create', [onlyGeoData]);
         } catch {
-          delete fallbackData.latitude;
-          delete fallbackData.longitude;
-          if (payload.latitude !== undefined) fallbackData.partner_latitude = Number(payload.latitude);
-          if (payload.longitude !== undefined) fallbackData.partner_longitude = Number(payload.longitude);
+          const onlyCustomGeo = { ...partnerData };
+          delete onlyCustomGeo.partner_latitude;
+          delete onlyCustomGeo.partner_longitude;
           try {
-            return await callOdooRpc('res.partner', 'create', [fallbackData]);
+            return await callOdooRpc('res.partner', 'create', [onlyCustomGeo]);
           } catch {
-            delete fallbackData.partner_latitude;
-            delete fallbackData.partner_longitude;
-            return await callOdooRpc('res.partner', 'create', [fallbackData]);
+            delete onlyCustomGeo.latitude;
+            delete onlyCustomGeo.longitude;
+            return await callOdooRpc('res.partner', 'create', [onlyCustomGeo]);
           }
         }
       }
@@ -348,11 +357,22 @@ export class CustomerService {
     if (payload.mobile) updateData.mobile = payload.mobile;
     if (payload.type) updateData.type = payload.type;
 
-    if (payload.latitude !== undefined && payload.latitude !== null && !isNaN(Number(payload.latitude))) {
-      updateData.latitude = String(payload.latitude);
+    const latRaw = payload.latitude ?? payload.partner_latitude;
+    const lonRaw = payload.longitude ?? payload.partner_longitude;
+    const latNum = latRaw !== undefined && latRaw !== null && Number.isFinite(Number(latRaw)) && Number(latRaw) !== 0
+      ? Number(Number(latRaw).toFixed(7))
+      : undefined;
+    const lonNum = lonRaw !== undefined && lonRaw !== null && Number.isFinite(Number(lonRaw)) && Number(lonRaw) !== 0
+      ? Number(Number(lonRaw).toFixed(7))
+      : undefined;
+
+    if (latNum !== undefined) {
+      updateData.latitude = latNum;
+      updateData.partner_latitude = latNum;
     }
-    if (payload.longitude !== undefined && payload.longitude !== null && !isNaN(Number(payload.longitude))) {
-      updateData.longitude = String(payload.longitude);
+    if (lonNum !== undefined) {
+      updateData.longitude = lonNum;
+      updateData.partner_longitude = lonNum;
     }
 
     const cId = payload.country_id ?? payload.countryId;
@@ -376,33 +396,32 @@ export class CustomerService {
     } catch (rpcErr: any) {
       const errStr = String(rpcErr?.message || rpcErr || '');
       if (errStr.includes('latitude') || errStr.includes('longitude')) {
-        const fallbackData = { ...updateData };
-        if (payload.latitude !== undefined) fallbackData.latitude = Number(payload.latitude);
-        if (payload.longitude !== undefined) fallbackData.longitude = Number(payload.longitude);
+        const onlyGeoData = { ...updateData };
+        delete onlyGeoData.latitude;
+        delete onlyGeoData.longitude;
         try {
           return await callOdooRpc(
             'res.partner',
             'write',
-            [[Number(addressId)], fallbackData],
+            [[Number(addressId)], onlyGeoData],
           );
         } catch {
-          delete fallbackData.latitude;
-          delete fallbackData.longitude;
-          if (payload.latitude !== undefined) fallbackData.partner_latitude = Number(payload.latitude);
-          if (payload.longitude !== undefined) fallbackData.partner_longitude = Number(payload.longitude);
+          const onlyCustomGeo = { ...updateData };
+          delete onlyCustomGeo.partner_latitude;
+          delete onlyCustomGeo.partner_longitude;
           try {
             return await callOdooRpc(
               'res.partner',
               'write',
-              [[Number(addressId)], fallbackData],
+              [[Number(addressId)], onlyCustomGeo],
             );
           } catch {
-            delete fallbackData.partner_latitude;
-            delete fallbackData.partner_longitude;
+            delete onlyCustomGeo.latitude;
+            delete onlyCustomGeo.longitude;
             return await callOdooRpc(
               'res.partner',
               'write',
-              [[Number(addressId)], fallbackData],
+              [[Number(addressId)], onlyCustomGeo],
             );
           }
         }
@@ -420,39 +439,16 @@ export class CustomerService {
   }
 
   /**
-   * Sets default child delivery address on the main partner.
-   * Postman: "POST Set Default Address" (Customer item 5)
+   * Default address is persisted via the complete child delivery address create/update
+   * endpoints (`res.partner` `type: 'delivery'`). Spawning an extra `[0, 0, {...}]` child
+   * row created duplicate partial records missing street2/state/lat/lon, so this method
+   * only keeps existing signature compatibility without creating duplicates.
    */
   static async setDefaultAddress(
-    partnerId: number | string | null | undefined,
-    addressPayload: CustomerAddressPayload,
-  ): Promise<any> {
-    const pid = Number(partnerId);
-    if (!pid || isNaN(pid)) return;
-
-    return callOdooRpc(
-      'res.partner',
-      'write',
-      [
-        [pid],
-        {
-          child_ids: [
-            [
-              0,
-              0,
-              {
-                type: 'delivery',
-                name: addressPayload.name,
-                street: addressPayload.street,
-                city: addressPayload.city,
-                zip: addressPayload.zip,
-                phone: addressPayload.phone,
-              },
-            ],
-          ],
-        },
-      ],
-    );
+    _partnerId: number | string | null | undefined,
+    _addressPayload: CustomerAddressPayload,
+  ): Promise<void> {
+    return;
   }
 
   /**

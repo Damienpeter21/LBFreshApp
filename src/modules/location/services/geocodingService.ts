@@ -1,25 +1,137 @@
 import { API_SETTINGS, GOOGLE_SETTINGS } from '../../../app/config';
 import { LocationCoordinates, UserLocation } from '../types';
 
+const isPlusCode = (val?: string): boolean =>
+  Boolean(val && /^[A-Z0-9]{4,8}\+[A-Z0-9]{2,4}$/i.test(val.trim()));
+
+const isValidCoords = (coords?: Partial<LocationCoordinates> | null): coords is LocationCoordinates =>
+  Boolean(
+    coords &&
+      typeof coords.latitude === 'number' &&
+      typeof coords.longitude === 'number' &&
+      Number.isFinite(coords.latitude) &&
+      Number.isFinite(coords.longitude) &&
+      !(coords.latitude === 0 && coords.longitude === 0) &&
+      Math.abs(coords.latitude) <= 90 &&
+      Math.abs(coords.longitude) <= 180,
+  );
+
 /**
- * Reverse geocodes coordinates to human address using Google Maps Geocoding API.
- * Ensures the output is always 100% human-readable text without raw coordinates.
+ * Parses Google Geocoding API `address_components` cleanly for Indian and global addresses
+ * without letting district (`administrative_area_level_2`) overwrite city (`locality`).
  */
-export const reverseGeocodeCoordinates = async (
-  coords: LocationCoordinates
-): Promise<Partial<UserLocation>> => {
-  const primaryApiKey = (
+const parseGoogleGeocodeResult = (
+  result: any,
+  coords: LocationCoordinates,
+  fallbackQuery?: string,
+): Partial<UserLocation> => {
+  let streetNumber = '';
+  let premise = '';
+  let route = '';
+  let subLocality2 = '';
+  let subLocality1 = '';
+  let neighborhood = '';
+  let city = '';
+  let adminLevel2 = '';
+  let adminLevel3 = '';
+  let state = '';
+  let country = '';
+  let countryCode = '';
+  let postalCode = '';
+
+  result?.address_components?.forEach((comp: any) => {
+    const types: string[] = comp.types || [];
+    const name: string = comp.long_name || '';
+    if (!name || isPlusCode(name)) return;
+
+    if (types.includes('street_number')) {
+      streetNumber = name;
+    } else if (types.includes('subpremise') || types.includes('premise')) {
+      if (!premise) premise = name;
+    } else if (types.includes('route')) {
+      if (!route) route = name;
+    } else if (types.includes('sublocality_level_2') || types.includes('sublocality_level_3')) {
+      if (!subLocality2) subLocality2 = name;
+    } else if (types.includes('sublocality_level_1') || types.includes('sublocality')) {
+      if (!subLocality1) subLocality1 = name;
+    } else if (types.includes('neighborhood')) {
+      if (!neighborhood) neighborhood = name;
+    } else if (types.includes('locality')) {
+      city = name;
+    } else if (types.includes('administrative_area_level_2')) {
+      adminLevel2 = name;
+    } else if (types.includes('administrative_area_level_3')) {
+      adminLevel3 = name;
+    } else if (types.includes('administrative_area_level_1')) {
+      state = name;
+    } else if (types.includes('country')) {
+      country = name;
+      countryCode = comp.short_name || '';
+    } else if (types.includes('postal_code')) {
+      postalCode = name;
+    }
+  });
+
+  const cleanStreetParts = [route, subLocality2, subLocality1 || neighborhood].filter(Boolean);
+  const deduplicatedStreetParts = cleanStreetParts.filter(
+    (part, idx) => cleanStreetParts.findIndex(p => p.toLowerCase() === part.toLowerCase()) === idx,
+  );
+
+  const primaryArea = subLocality1 || subLocality2 || neighborhood || route || '';
+  const primaryStreet =
+    deduplicatedStreetParts.join(', ') || primaryArea || fallbackQuery || '';
+  const finalCity = city || adminLevel3 || adminLevel2 || '';
+  const houseNumber = streetNumber || premise || '';
+
+  const shortParts = [primaryArea || primaryStreet, finalCity].filter(Boolean);
+  const shortAddress =
+    shortParts.length > 0
+      ? shortParts.join(', ')
+      : result?.formatted_address || fallbackQuery || 'Current Location';
+
+  return {
+    formattedAddress: result?.formatted_address || shortAddress,
+    shortAddress,
+    locality: primaryArea || finalCity || '',
+    subLocality: subLocality1 || subLocality2 || neighborhood || '',
+    street: primaryStreet,
+    houseNumber,
+    city: finalCity,
+    state,
+    postalCode,
+    country,
+    countryCode,
+    coordinates: coords,
+  };
+};
+
+const getGoogleKeys = (): string[] => {
+  const configured = (
     (API_SETTINGS as any).googleMap?.key ||
     GOOGLE_SETTINGS.mapsApiKey ||
     ''
-  ).trim().replace(/\.+$/, '');
-  const fallbackApiKey = 'AIzaSyDfNOU_zv2QAESamCNM8UM8M1FyAXXORZc';
+  )
+    .trim()
+    .replace(/\.+$/, '');
+  const fallbackKey = 'AIzaSyDfNOU_zv2QAESamCNM8UM8M1FyAXXORZc';
+  return Array.from(new Set([configured, fallbackKey].filter(Boolean)));
+};
 
-  const tryGoogleGeocode = async (key: string): Promise<Partial<UserLocation> | null> => {
-    if (!key) return null;
+/**
+ * Reverse geocodes coordinates to human address using Google Maps Geocoding API.
+ * Returns null/empty fields gracefully instead of substituting fake city/area defaults.
+ */
+export const reverseGeocodeCoordinates = async (
+  coords: LocationCoordinates,
+): Promise<Partial<UserLocation>> => {
+  if (!isValidCoords(coords)) {
+    return { coordinates: coords };
+  }
+
+  for (const key of getGoogleKeys()) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 7000);
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
 
       const googleUrl = `${GOOGLE_SETTINGS.geocodingBaseUrl}?latlng=${coords.latitude},${coords.longitude}&key=${key}`;
       const response = await fetch(googleUrl, {
@@ -30,124 +142,39 @@ export const reverseGeocodeCoordinates = async (
 
       if (response.ok) {
         const data = await response.json();
-        if (data.status === 'OK' && data.results && data.results.length > 0) {
-          const result = data.results[0];
-          let subLocality = '';
-          let route = '';
-          let streetNumber = '';
-          let neighborhood = '';
-          let city = '';
-          let state = '';
-          let postalCode = '';
-
-          result.address_components?.forEach((comp: any) => {
-            const types: string[] = comp.types || [];
-            if (types.includes('street_number') || types.includes('premise')) {
-              streetNumber = comp.long_name;
-            }
-            if (types.includes('route')) {
-              route = comp.long_name;
-            }
-            if (types.includes('sublocality_level_1') || types.includes('sublocality')) {
-              subLocality = comp.long_name;
-            }
-            if (types.includes('neighborhood')) {
-              neighborhood = comp.long_name;
-            }
-            if (types.includes('locality') || types.includes('administrative_area_level_2')) {
-              city = comp.long_name;
-            }
-            if (types.includes('administrative_area_level_1')) {
-              state = comp.long_name;
-            }
-            if (types.includes('postal_code')) {
-              postalCode = comp.long_name;
-            }
-          });
-
-          const primaryStreet = route || subLocality || neighborhood || 'Main Road';
-          const primaryArea = subLocality || neighborhood || route || 'Anna Salai';
-          const finalCity = city || API_SETTINGS.defaultCity;
-          const finalState = state || API_SETTINGS.defaultState;
-          const finalPincode = postalCode || API_SETTINGS.defaultPostalCode;
-
-          const shortAddress = `${primaryArea}, ${finalCity}`;
-          const formattedAddress =
-            result.formatted_address ||
-            `${primaryStreet}, ${primaryArea}, ${finalCity}, ${finalState} - ${finalPincode}`;
-
-          return {
-            formattedAddress,
-            shortAddress,
-            locality: primaryArea,
-            subLocality: primaryArea,
-            street: primaryStreet,
-            houseNumber: streetNumber,
-            city: finalCity,
-            state: finalState,
-            postalCode: finalPincode,
-            coordinates: coords,
-          };
+        if (data.status === 'OK' && Array.isArray(data.results) && data.results.length > 0) {
+          // Prefer non-plus-code street/premise/sublocality result if available
+          const bestResult =
+            data.results.find((r: any) => !(r.types || []).includes('plus_code')) ||
+            data.results[0];
+          return parseGoogleGeocodeResult(bestResult, coords);
         }
       }
     } catch (err) {
-      console.log('Google Maps geocoding attempt notice:', err);
+      console.warn('Google reverse geocoding attempt error:', err);
     }
-    return null;
-  };
-
-  // 1. Try primary Google API Key from app settings
-  let resolvedLocation = await tryGoogleGeocode(primaryApiKey);
-
-  // 2. If primary key was rejected or failed, seamlessly try backup Google API Key
-  if (!resolvedLocation && fallbackApiKey && fallbackApiKey !== primaryApiKey) {
-    resolvedLocation = await tryGoogleGeocode(fallbackApiKey);
   }
-
-  if (resolvedLocation) {
-    return resolvedLocation;
-  }
-
-  // Fallback human-readable address
-  const fallbackArea = 'Anna Salai';
-  const fallbackCity = API_SETTINGS.defaultCity;
-  const fallbackState = API_SETTINGS.defaultState;
-  const fallbackPin = API_SETTINGS.defaultPostalCode;
 
   return {
-    formattedAddress: `${fallbackArea}, ${fallbackCity}, ${fallbackState} - ${fallbackPin}`,
-    shortAddress: `${fallbackArea}, ${fallbackCity}`,
-    locality: fallbackArea,
-    subLocality: fallbackArea,
-    street: fallbackArea,
-    city: fallbackCity,
-    state: fallbackState,
-    postalCode: fallbackPin,
     coordinates: coords,
   };
 };
 
 /**
- * Forward geocodes an address or query string to geographic coordinates using Google Maps Geocoding API.
+ * Forward geocodes an address or query string to exact latitude/longitude using Google Maps Geocoding API.
  */
 export const forwardGeocodeAddress = async (
-  query: string
+  query: string,
 ): Promise<Partial<UserLocation> | null> => {
-  if (!query || !query.trim()) return null;
-  const primaryApiKey = (
-    (API_SETTINGS as any).googleMap?.key ||
-    GOOGLE_SETTINGS.mapsApiKey ||
-    ''
-  ).trim().replace(/\.+$/, '');
-  const fallbackApiKey = 'AIzaSyDfNOU_zv2QAESamCNM8UM8M1FyAXXORZc';
+  const trimmedQuery = (query || '').trim();
+  if (!trimmedQuery) return null;
 
-  const tryForwardGeocode = async (key: string): Promise<Partial<UserLocation> | null> => {
-    if (!key) return null;
+  for (const key of getGoogleKeys()) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 7000);
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
 
-      const googleUrl = `${GOOGLE_SETTINGS.geocodingBaseUrl}?address=${encodeURIComponent(query)}&key=${key}`;
+      const googleUrl = `${GOOGLE_SETTINGS.geocodingBaseUrl}?address=${encodeURIComponent(trimmedQuery)}&key=${key}`;
       const response = await fetch(googleUrl, {
         signal: controller.signal,
         headers: { Accept: 'application/json' },
@@ -156,79 +183,26 @@ export const forwardGeocodeAddress = async (
 
       if (response.ok) {
         const data = await response.json();
-        if (data.status === 'OK' && data.results && data.results.length > 0) {
+        if (data.status === 'OK' && Array.isArray(data.results) && data.results.length > 0) {
           const result = data.results[0];
           const lat = result.geometry?.location?.lat;
           const lng = result.geometry?.location?.lng;
-
-          let subLocality = '';
-          let route = '';
-          let streetNumber = '';
-          let neighborhood = '';
-          let city = '';
-          let state = '';
-          let postalCode = '';
-
-          result.address_components?.forEach((comp: any) => {
-            const types: string[] = comp.types || [];
-            if (types.includes('street_number') || types.includes('premise')) {
-              streetNumber = comp.long_name;
-            }
-            if (types.includes('route')) {
-              route = comp.long_name;
-            }
-            if (types.includes('sublocality_level_1') || types.includes('sublocality')) {
-              subLocality = comp.long_name;
-            }
-            if (types.includes('neighborhood')) {
-              neighborhood = comp.long_name;
-            }
-            if (types.includes('locality') || types.includes('administrative_area_level_2')) {
-              city = comp.long_name;
-            }
-            if (types.includes('administrative_area_level_1')) {
-              state = comp.long_name;
-            }
-            if (types.includes('postal_code')) {
-              postalCode = comp.long_name;
-            }
-          });
-
-          const primaryStreet = route || subLocality || neighborhood || query;
-          const primaryArea = subLocality || neighborhood || route || '';
-          const finalCity = city || API_SETTINGS.defaultCity;
-          const finalState = state || API_SETTINGS.defaultState;
-          const finalPincode = postalCode || API_SETTINGS.defaultPostalCode;
-
-          return {
-            formattedAddress: result.formatted_address || query,
-            shortAddress: primaryArea ? `${primaryArea}, ${finalCity}` : `${primaryStreet}, ${finalCity}`,
-            locality: primaryArea || primaryStreet,
-            subLocality: primaryArea,
-            street: primaryStreet,
-            houseNumber: streetNumber,
-            city: finalCity,
-            state: finalState,
-            postalCode: finalPincode,
-            coordinates: {
-              latitude: lat,
-              longitude: lng,
-            },
-          };
+          if (!isValidCoords({ latitude: lat, longitude: lng })) {
+            return null;
+          }
+          return parseGoogleGeocodeResult(
+            result,
+            { latitude: Number(lat), longitude: Number(lng) },
+            trimmedQuery,
+          );
         }
       }
     } catch (err) {
-      console.log('Google Maps forward geocode notice:', err);
+      console.warn('Google forward geocoding attempt error:', err);
     }
-    return null;
-  };
-
-  let resolved = await tryForwardGeocode(primaryApiKey);
-  if (!resolved && fallbackApiKey && fallbackApiKey !== primaryApiKey) {
-    resolved = await tryForwardGeocode(fallbackApiKey);
   }
-  return resolved;
+
+  return null;
 };
 
 export default reverseGeocodeCoordinates;
-

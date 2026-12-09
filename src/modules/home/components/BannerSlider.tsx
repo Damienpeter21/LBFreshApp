@@ -1,26 +1,47 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Dimensions,
+  AppState,
+  Image,
+  ImageLoadEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { SmartImage } from '../../../components';
+import { Skeleton } from '../../../components';
 import { useTheme } from '../../../theme';
 import { formatOdooImage } from '../services/HomeActions';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const BANNER_WIDTH = SCREEN_WIDTH - 32;
-const BANNER_HEIGHT = 165;
+const CARD_GAP = 10;
+const AUTO_SCROLL_INTERVAL_MS = 4500;
+const MANUAL_PAUSE_DURATION_MS = 3500;
+
+export const getBannerDimensions = (windowWidth: number, count = 2) => {
+  const isSingle = count <= 1;
+  const horizontalMargin = isSingle ? 32 : 48;
+  const cardWidth = Math.max(260, Math.round(windowWidth - horizontalMargin));
+  const cardHeight = Math.min(Math.max(Math.round(cardWidth * 0.56), 182), 224);
+  return { cardWidth, cardHeight, cardGap: CARD_GAP };
+};
 
 export interface BannerSliderProps {
   banners?: any[];
+  loading?: boolean;
+  isAutoPlayPaused?: boolean;
   onPressBanner?: (banner: any) => void;
+}
+
+export interface BannerPalette {
+  bgStart: string;
+  bgEnd: string;
+  badgeBg: string;
+  badgeColor: string;
+  accent: string;
 }
 
 export interface BannerItem {
@@ -32,31 +53,37 @@ export interface BannerItem {
   dateTo?: string | boolean;
   programType?: string;
   typeLabel: string;
-  palette: {
-    bgStart: string;
-    bgEnd: string;
-    badgeBg: string;
-    badgeColor: string;
-    accent: string;
-  };
+  palette: BannerPalette;
   trigger_product_ids?: number[];
   rawItem: any;
 }
 
-const PALETTES = [
-  { bgStart: '#0F4A24', bgEnd: '#062B14', badgeBg: '#10B981', badgeColor: '#FFFFFF', accent: '#34D399' },
-  { bgStart: '#1E3A8A', bgEnd: '#0F172A', badgeBg: '#38BDF8', badgeColor: '#0B1E38', accent: '#60A5FA' },
-  { bgStart: '#7C2D12', bgEnd: '#431407', badgeBg: '#FB923C', badgeColor: '#381104', accent: '#FDBA74' },
-  { bgStart: '#581C87', bgEnd: '#2E1065', badgeBg: '#C084FC', badgeColor: '#280A45', accent: '#D8B4FE' },
-  { bgStart: '#831843', bgEnd: '#4C0519', badgeBg: '#F472B6', badgeColor: '#3D0517', accent: '#FBCFE8' },
-];
+const hslToHex = (hue: number, saturation: number, lightness: number): string => {
+  const h = ((hue % 360) + 360) % 360;
+  const s = saturation / 100;
+  const l = lightness / 100;
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) =>
+    Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))));
+  const toHex = (v: number) => v.toString(16).padStart(2, '0').toUpperCase();
+  return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
+};
+
+const buildRandomPalette = (hue: number): BannerPalette => ({
+  bgStart: hslToHex(hue, 66, 24),
+  bgEnd: hslToHex(hue + 24, 72, 14),
+  badgeBg: hslToHex(hue + 14, 82, 42),
+  badgeColor: '#FFFFFF',
+  accent: hslToHex(hue, 86, 68),
+});
 
 const formatProgramType = (type?: string): string => {
   if (!type) return 'SPECIAL OFFER';
   const clean = String(type).replace(/_/g, ' ').toUpperCase();
   if (clean === 'BUY X GET Y') return 'BUY 1 GET 1';
   if (clean === 'PROMO CODE') return 'COUPON DEAL';
-  if (clean === 'PROMOTION') return 'PROMOTIONAL OFFER';
+  if (clean === 'PROMOTION') return 'FEATURED OFFER';
   if (clean === 'GIFT CARD') return 'GIFT REWARD';
   return clean;
 };
@@ -66,7 +93,6 @@ export const formatToDDMMYYYY = (dateVal?: string | boolean | null): string | nu
   const trimmed = dateVal.trim();
   if (!trimmed || trimmed === 'false') return null;
 
-  // Handles 'YYYY-MM-DD' or 'YYYY-MM-DD HH:mm:ss'
   const datePart = trimmed.split(/[ T]/)[0];
   if (datePart) {
     const parts = datePart.split('-');
@@ -78,7 +104,6 @@ export const formatToDDMMYYYY = (dateVal?: string | boolean | null): string | nu
     }
   }
 
-  // Fallback to JS Date parsing
   const parsed = new Date(trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T'));
   if (!isNaN(parsed.getTime())) {
     const d = String(parsed.getDate()).padStart(2, '0');
@@ -99,14 +124,201 @@ const formatDateRange = (from?: string | boolean, to?: string | boolean): string
   return null;
 };
 
-export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners, onPressBanner }) => {
-  const { colors, spacing, isDark } = useTheme();
-  const scrollRef = useRef<any>(null);
+interface BannerSlideCardProps {
+  banner: BannerItem;
+  index: number;
+  totalCount: number;
+  isSelected: boolean;
+  cardWidth: number;
+  cardHeight: number;
+  isLast: boolean;
+  onPress: () => void;
+}
+
+const BannerSlideCard: React.FC<BannerSlideCardProps> = ({
+  banner,
+  index,
+  totalCount,
+  isSelected,
+  cardWidth,
+  cardHeight,
+  isLast,
+  onPress,
+}) => {
+  const { colors } = useTheme();
+  const [imageError, setImageError] = useState<boolean>(false);
+  const [imageLoaded, setImageLoaded] = useState<boolean>(false);
+  const [naturalRatio, setNaturalRatio] = useState<number | null>(null);
+
+  useEffect(() => {
+    setImageError(false);
+    setImageLoaded(false);
+    setNaturalRatio(null);
+  }, [banner.imageUrl]);
+
+  const handleImageLoad = useCallback((event: ImageLoadEvent) => {
+    const source = event.nativeEvent?.source;
+    if (source?.width && source?.height && source.height > 0) {
+      setNaturalRatio(source.width / source.height);
+    }
+    setImageLoaded(true);
+  }, []);
+
+  const dateRange = useMemo(
+    () => formatDateRange(banner.dateFrom, banner.dateTo),
+    [banner.dateFrom, banner.dateTo],
+  );
+
+  const shouldRenderImage = Boolean(banner.hasImage && banner.imageUrl && !imageError);
+  const isWidescreen = naturalRatio === null || naturalRatio >= 1.55;
+  const cardBorderColor = isSelected ? colors.primary : colors.border;
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.94}
+      accessibilityRole="button"
+      accessibilityLabel={banner.name || banner.typeLabel}
+      accessibilityHint="Opens promotional offer products"
+      onPress={onPress}
+      style={[
+        styles.cardContainer,
+        !isLast && styles.cardGapRight,
+        {
+          width: cardWidth,
+          height: cardHeight,
+          backgroundColor: banner.palette.bgStart,
+          borderColor: cardBorderColor,
+        },
+      ]}
+    >
+      {/* Dynamic Random-Color Promotional Card (shown when no image or while base64 decodes) */}
+      {(!shouldRenderImage || !imageLoaded) && (
+        <View style={[styles.themedCard, { backgroundColor: banner.palette.bgStart }]}>
+          <View style={[styles.ambientGlow1, { backgroundColor: banner.palette.bgEnd }]} />
+          <View style={styles.ambientGlow2} />
+
+          <View style={styles.themedTopRow}>
+            <View style={[styles.typeBadge, { backgroundColor: banner.palette.badgeBg }]}>
+              <Text style={[styles.typeBadgeText, { color: banner.palette.badgeColor }]}>
+                {banner.typeLabel}
+              </Text>
+            </View>
+            {totalCount > 1 && (
+              <View style={styles.counterPillInline}>
+                <Text style={styles.counterText}>
+                  {index + 1}/{totalCount}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          <View style={styles.themedCenterBox}>
+            <Text style={styles.themedTitle} numberOfLines={2}>
+              {banner.name || 'Special Promotional Offer'}
+            </Text>
+          </View>
+
+          <View style={styles.themedBottomRow}>
+            {dateRange ? (
+              <View style={styles.themedDatePill}>
+                <Ionicons
+                  name="calendar-outline"
+                  size={12}
+                  color="#FFFFFF"
+                  style={styles.themedDateIcon}
+                />
+                <Text style={styles.themedDateText}>{dateRange}</Text>
+              </View>
+            ) : (
+              <View style={styles.themedDatePill}>
+                <Ionicons
+                  name="sparkles"
+                  size={12}
+                  color={banner.palette.accent}
+                  style={styles.themedDateIcon}
+                />
+                <Text style={styles.themedDateText}>Active Today</Text>
+              </View>
+            )}
+
+            <View style={styles.exploreCtaPill}>
+              <Text style={styles.exploreCtaText}>Explore</Text>
+              <Ionicons name="arrow-forward" size={12} color="#FFFFFF" style={styles.exploreArrow} />
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* Single Hardware-Accelerated Banner Image Overlay */}
+      {shouldRenderImage && banner.imageUrl && (
+        <View
+          style={[
+            styles.imageLayer,
+            imageLoaded ? styles.imageLayerVisible : styles.imageLayerHidden,
+            {
+              width: cardWidth,
+              height: cardHeight,
+            },
+          ]}
+        >
+          <Image
+            source={{ uri: banner.imageUrl }}
+            style={{ width: cardWidth, height: cardHeight }}
+            resizeMode={isWidescreen ? 'cover' : 'contain'}
+            fadeDuration={160}
+            onLoad={handleImageLoad}
+            onError={() => {
+              setImageError(true);
+              setImageLoaded(false);
+            }}
+          />
+
+          {dateRange ? <View style={styles.bottomScrim} pointerEvents="none" /> : null}
+
+          {totalCount > 1 && (
+            <View style={styles.counterPill} pointerEvents="none">
+              <Text style={styles.counterText}>
+                {index + 1}/{totalCount}
+              </Text>
+            </View>
+          )}
+
+          {dateRange ? (
+            <View style={styles.floatingDateBadge} pointerEvents="none">
+              <Ionicons
+                name="calendar-outline"
+                size={11.5}
+                color="#FFFFFF"
+                style={styles.floatingDateIcon}
+              />
+              <Text style={styles.floatingDateText}>{dateRange}</Text>
+            </View>
+          ) : null}
+        </View>
+      )}
+    </TouchableOpacity>
+  );
+};
+
+export const BannerSlider: React.FC<BannerSliderProps> = ({
+  banners: apiBanners,
+  loading = false,
+  isAutoPlayPaused = false,
+  onPressBanner,
+}) => {
+  const { colors, isDark } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [activeIndex, setActiveIndex] = useState<number>(0);
+  const [isAppActive, setIsAppActive] = useState<boolean>(AppState.currentState === 'active');
+  // Randomized per-mount palette seed so fallback colors are random every load without mid-swipe flicker
+  const [randomHueSeed] = useState(() => ({
+    baseHue: Math.floor(Math.random() * 360),
+    stride: 73 + Math.floor(Math.random() * 97),
+  }));
   const activeIndexRef = useRef<number>(0);
   const isInteractingRef = useRef<boolean>(false);
-
-  const itemFullWidth = BANNER_WIDTH + spacing.sm;
+  const endDragTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const displayBanners: BannerItem[] = useMemo(() => {
     if (!apiBanners || !Array.isArray(apiBanners) || apiBanners.length === 0) {
@@ -116,7 +328,10 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
     return apiBanners.map((item, index) => {
       const name = String(item.name || '').trim();
       const img = formatOdooImage(item.image_1920 || item.imageUrl);
-      const palette = PALETTES[index % PALETTES.length];
+      const itemIdNum = Number(item.id) || index + 1;
+      const randomHue =
+        randomHueSeed.baseHue + index * randomHueSeed.stride + ((itemIdNum * 37) % 53);
+      const palette = buildRandomPalette(randomHue);
       const typeLabel = formatProgramType(item.program_type);
 
       return {
@@ -133,16 +348,51 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
         rawItem: item,
       };
     });
-  }, [apiBanners]);
+  }, [apiBanners, randomHueSeed]);
 
-  // Keep active index ref in sync
+  const { cardWidth, cardHeight } = useMemo(
+    () => getBannerDimensions(windowWidth, displayBanners.length === 0 ? 2 : displayBanners.length),
+    [windowWidth, displayBanners.length],
+  );
+  const itemFullWidth = cardWidth + CARD_GAP;
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => {
+      setIsAppActive(state === 'active');
+    });
+    return () => {
+      sub.remove();
+      if (endDragTimeoutRef.current) {
+        clearTimeout(endDragTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (displayBanners.length > 0 && activeIndex >= displayBanners.length) {
+      setActiveIndex(0);
+      activeIndexRef.current = 0;
+    }
+  }, [displayBanners.length, activeIndex]);
+
   useEffect(() => {
     activeIndexRef.current = activeIndex;
   }, [activeIndex]);
 
-  // Glitch-free continuous auto-scroll timer
+  const pauseAutoScrollTemporarily = useCallback(() => {
+    isInteractingRef.current = true;
+    if (endDragTimeoutRef.current) {
+      clearTimeout(endDragTimeoutRef.current);
+    }
+    endDragTimeoutRef.current = setTimeout(() => {
+      isInteractingRef.current = false;
+    }, MANUAL_PAUSE_DURATION_MS);
+  }, []);
+
   useEffect(() => {
-    if (displayBanners.length <= 1) return;
+    if (displayBanners.length <= 1 || isAutoPlayPaused || !isAppActive) {
+      return;
+    }
 
     const interval = setInterval(() => {
       if (!isInteractingRef.current && scrollRef.current) {
@@ -154,10 +404,10 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
           animated: true,
         });
       }
-    }, 4000);
+    }, AUTO_SCROLL_INTERVAL_MS);
 
     return () => clearInterval(interval);
-  }, [displayBanners.length, itemFullWidth]);
+  }, [displayBanners.length, itemFullWidth, isAutoPlayPaused, isAppActive]);
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -171,19 +421,53 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
     [displayBanners.length, itemFullWidth],
   );
 
-  const handleScrollBeginDrag = () => {
+  const handleScrollBeginDrag = useCallback(() => {
+    if (endDragTimeoutRef.current) {
+      clearTimeout(endDragTimeoutRef.current);
+      endDragTimeoutRef.current = null;
+    }
     isInteractingRef.current = true;
-  };
+  }, []);
 
-  const handleScrollEndDrag = () => {
-    setTimeout(() => {
-      isInteractingRef.current = false;
-    }, 2800);
-  };
+  const handleScrollEndDrag = useCallback(() => {
+    pauseAutoScrollTemporarily();
+  }, [pauseAutoScrollTemporarily]);
+
+  const handleSelectDot = useCallback(
+    (targetIndex: number) => {
+      if (targetIndex < 0 || targetIndex >= displayBanners.length) return;
+      pauseAutoScrollTemporarily();
+      activeIndexRef.current = targetIndex;
+      setActiveIndex(targetIndex);
+      scrollRef.current?.scrollTo({
+        x: targetIndex * itemFullWidth,
+        animated: true,
+      });
+    },
+    [displayBanners.length, itemFullWidth, pauseAutoScrollTemporarily],
+  );
+
+  if (loading && displayBanners.length === 0) {
+    return (
+      <View style={styles.wrapper}>
+        <View style={styles.skeletonRow}>
+          <Skeleton width={cardWidth} height={cardHeight} borderRadius={20} style={styles.cardGapRight} />
+          <Skeleton width={cardWidth} height={cardHeight} borderRadius={20} />
+        </View>
+        <View style={styles.paginationRow}>
+          <Skeleton width={22} height={5} borderRadius={3} />
+          <Skeleton width={6} height={5} borderRadius={3} />
+          <Skeleton width={6} height={5} borderRadius={3} />
+        </View>
+      </View>
+    );
+  }
 
   if (displayBanners.length === 0) {
     return null;
   }
+
+  const inactiveDotColor = isDark ? 'rgba(255, 255, 255, 0.24)' : 'rgba(15, 23, 42, 0.16)';
 
   return (
     <View style={styles.wrapper}>
@@ -204,129 +488,46 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
         onMomentumScrollEnd={handleScroll}
         scrollEventThrottle={16}
       >
-        {displayBanners.map((banner, index) => {
-          const isSelected = activeIndex === index;
-          const dateRange = formatDateRange(banner.dateFrom, banner.dateTo);
-          const marginRight = index === displayBanners.length - 1 ? 0 : spacing.sm;
-
-          return (
-            <TouchableOpacity
-              key={banner.id}
-              activeOpacity={0.92}
-              onPress={() => onPressBanner && onPressBanner(banner.rawItem || banner)}
-              style={[
-                styles.cardContainer,
-                {
-                  width: BANNER_WIDTH,
-                  height: BANNER_HEIGHT,
-                  marginRight,
-                  backgroundColor: banner.hasImage ? colors.surface : banner.palette.bgStart,
-                  borderColor: isSelected ? colors.primary : colors.border,
-                },
-              ]}
-            >
-              {/* 1. Uncropped High-Fidelity Image Banner */}
-              {banner.hasImage && banner.imageUrl ? (
-                <View style={styles.imageContainer}>
-                  <SmartImage
-                    uri={banner.imageUrl}
-                    style={styles.bannerImage}
-                    containerStyle={styles.bannerImage}
-                    resizeMode="contain"
-                    fallbackComponent={
-                      <View style={[styles.themedCard, { backgroundColor: banner.palette.bgStart }]}>
-                        <View style={styles.themedTopRow}>
-                          <View style={[styles.typeBadge, { backgroundColor: banner.palette.badgeBg }]}>
-                            <Text style={[styles.typeBadgeText, { color: banner.palette.badgeColor }]}>
-                              {banner.typeLabel}
-                            </Text>
-                          </View>
-                        </View>
-                        <View style={styles.themedCenterBox}>
-                          <Text style={styles.themedTitle} numberOfLines={2}>
-                            {banner.name || 'Special Promotional Offer'}
-                          </Text>
-                        </View>
-                      </View>
-                    }
-                  />
-
-                  {/* Frosted Metadata Pill Overlay (If active dates exist) */}
-                  {dateRange ? (
-                    <View style={styles.floatingDateBadge}>
-                      <Ionicons name="calendar-outline" size={11.5} color="#FFFFFF" style={styles.floatingDateIcon} />
-                      <Text style={styles.floatingDateText}>{dateRange}</Text>
-                    </View>
-                  ) : null}
-                </View>
-              ) : (
-                /* 2. Premium Themed Card for Non-Image Promotional Programs */
-                <View style={[styles.themedCard, { backgroundColor: banner.palette.bgStart }]}>
-                  {/* Subtle Ambient Shapes */}
-                  <View style={styles.ambientGlow1} />
-                  <View style={styles.ambientGlow2} />
-
-                  {/* Top Header Row */}
-                  <View style={styles.themedTopRow}>
-                    <View style={[styles.typeBadge, { backgroundColor: banner.palette.badgeBg }]}>
-                      <Text style={[styles.typeBadgeText, { color: banner.palette.badgeColor }]}>
-                        {banner.typeLabel}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Center Promotion Title */}
-                  <View style={styles.themedCenterBox}>
-                    <Text style={styles.themedTitle} numberOfLines={2}>
-                      {banner.name || 'Special Promotional Offer'}
-                    </Text>
-                  </View>
-
-                  {/* Bottom Footer Row */}
-                  <View style={styles.themedBottomRow}>
-                    {dateRange ? (
-                      <View style={styles.themedDatePill}>
-                        <Ionicons name="calendar-outline" size={12} color="#FFFFFF" style={styles.themedDateIcon} />
-                        <Text style={styles.themedDateText}>{dateRange}</Text>
-                      </View>
-                    ) : (
-                      <View style={styles.themedDatePill}>
-                        <Ionicons name="sparkles" size={12} color={banner.palette.accent} style={styles.themedDateIcon} />
-                        <Text style={styles.themedDateText}>Active Today</Text>
-                      </View>
-                    )}
-
-                    <View style={styles.actionCircle}>
-                      <Ionicons name="arrow-forward" size={13} color="#FFFFFF" />
-                    </View>
-                  </View>
-                </View>
-              )}
-            </TouchableOpacity>
-          );
-        })}
+        {displayBanners.map((banner, index) => (
+          <BannerSlideCard
+            key={banner.id}
+            banner={banner}
+            index={index}
+            totalCount={displayBanners.length}
+            isSelected={activeIndex === index}
+            cardWidth={cardWidth}
+            cardHeight={cardHeight}
+            isLast={index === displayBanners.length - 1}
+            onPress={() => onPressBanner && onPressBanner(banner.rawItem || banner)}
+          />
+        ))}
       </ScrollView>
 
-      {/* Active Capsule Pagination Indicator */}
       {displayBanners.length > 1 && (
         <View style={styles.paginationRow}>
-          {displayBanners.map((_, i) => (
-            <View
-              key={`dot_${i}`}
-              style={[
-                styles.dot,
-                i === activeIndex ? styles.dotActive : styles.dotInactive,
-                {
-                  backgroundColor:
-                    i === activeIndex
-                      ? colors.primary
-                      : isDark
-                      ? 'rgba(255, 255, 255, 0.22)'
-                      : 'rgba(0, 0, 0, 0.14)',
-                },
-              ]}
-            />
-          ))}
+          {displayBanners.map((_, i) => {
+            const isActiveDot = i === activeIndex;
+            const dotBgColor = isActiveDot ? colors.primary : inactiveDotColor;
+
+            return (
+              <TouchableOpacity
+                key={`dot_${i}`}
+                activeOpacity={0.8}
+                hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                accessibilityRole="button"
+                accessibilityLabel={`Go to banner ${i + 1} of ${displayBanners.length}`}
+                onPress={() => handleSelectDot(i)}
+              >
+                <View
+                  style={[
+                    styles.dot,
+                    isActiveDot ? styles.dotActive : styles.dotInactive,
+                    { backgroundColor: dotBgColor },
+                  ]}
+                />
+              </TouchableOpacity>
+            );
+          })}
         </View>
       )}
     </View>
@@ -336,6 +537,12 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
 const styles = StyleSheet.create({
   wrapper: {
     marginVertical: 10,
+  },
+  skeletonRow: {
+    flexDirection: 'row',
+    paddingLeft: 16,
+    paddingVertical: 4,
+    overflow: 'hidden',
   },
   scrollContent: {
     paddingVertical: 4,
@@ -349,20 +556,57 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.12,
     shadowRadius: 8,
-    elevation: 3.5,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  imageContainer: {
-    width: '100%',
-    height: '100%',
+    elevation: 4,
     position: 'relative',
+  },
+  cardGapRight: {
+    marginRight: CARD_GAP,
+  },
+  imageLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  bannerImage: {
-    width: '100%',
-    height: '100%',
+  imageLayerVisible: {
+    opacity: 1,
+  },
+  imageLayerHidden: {
+    opacity: 0,
+  },
+  bottomScrim: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 46,
+    backgroundColor: 'rgba(15, 23, 42, 0.24)',
+  },
+  counterPill: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.58)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+    borderWidth: 0.8,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  counterPillInline: {
+    backgroundColor: 'rgba(15, 23, 42, 0.38)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+    borderWidth: 0.8,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  counterText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.3,
   },
   floatingDateBadge: {
     position: 'absolute',
@@ -370,7 +614,7 @@ const styles = StyleSheet.create({
     right: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
     paddingHorizontal: 10,
     paddingVertical: 4.5,
     borderRadius: 20,
@@ -391,6 +635,7 @@ const styles = StyleSheet.create({
   themedCard: {
     flex: 1,
     width: '100%',
+    height: '100%',
     padding: 16,
     justifyContent: 'space-between',
     position: 'relative',
@@ -398,12 +643,12 @@ const styles = StyleSheet.create({
   },
   ambientGlow1: {
     position: 'absolute',
-    top: -25,
-    right: -25,
-    width: 130,
-    height: 130,
-    borderRadius: 65,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    top: -30,
+    right: -30,
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    opacity: 0.65,
   },
   ambientGlow2: {
     position: 'absolute',
@@ -412,7 +657,7 @@ const styles = StyleSheet.create({
     width: 110,
     height: 110,
     borderRadius: 55,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
   },
   themedTopRow: {
     flexDirection: 'row',
@@ -471,15 +716,24 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.2,
   },
-  actionCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
+  exploreCtaPill: {
+    flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    paddingHorizontal: 12,
+    paddingVertical: 5.5,
+    borderRadius: 16,
     borderWidth: 0.8,
-    borderColor: 'rgba(255, 255, 255, 0.3)',
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+  },
+  exploreCtaText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  exploreArrow: {
+    marginLeft: 4,
   },
   floatingDateIcon: {
     marginRight: 4.5,

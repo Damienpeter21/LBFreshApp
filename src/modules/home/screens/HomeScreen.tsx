@@ -25,16 +25,18 @@ import {
   HomeSkeleton,
   SearchBar,
 } from '../components';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { storage } from '../../../storage';
 //API Calls
 import {
   DEFAULT_ACTIVE_CATEGORIES,
+  getCachedBannerImages,
   getDealoftheDay,
   getNewArrival,
   getPopularProducts,
   getProductCategoriesData,
-  homeBanner,
+  homeBannerImagesBatch,
+  homeBannerMetadata,
 } from '../services/HomeActions';
 
 const HOME_PAGE_CACHE_KEY = '@lb_fresh_home_page_data_v2';
@@ -76,13 +78,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [searchLoading, setSearchLoading] = useState<boolean>(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
+  const isFocused = useIsFocused();
   const [pageLoading, setPageLoading] = useState<boolean>(true);
+  const [bannersLoading, setBannersLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [selectedCategoryTab, setSelectedCategoryTab] = useState<string>('');
 
   //#region get data
   const lastFetchTimeRef = React.useRef<number>(0);
   const isFetchingRef = React.useRef<boolean>(false);
+  const bannerStreamIdRef = React.useRef<number>(0);
+  const bannersCountRef = React.useRef<number>(0);
+  const homePageDataRef = React.useRef<any[]>([]);
 
   const [homePageData, setHomePageData] = useState<{
     productCategories: any[];
@@ -131,12 +138,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             }))
           : [],
         banners: Array.isArray(data.banners)
-          ? data.banners.slice(0, 15).map((b: any) => ({
+          ? data.banners.slice(0, 20).map((b: any) => ({
               id: b.id,
               name: b.name,
               program_type: b.program_type,
               date_from: b.date_from,
               date_to: b.date_to,
+              write_date: b.write_date,
+              trigger_product_ids: Array.isArray(b.trigger_product_ids)
+                ? b.trigger_product_ids
+                : undefined,
               imageUrl: stripLargeBase64(b.imageUrl),
             }))
           : [],
@@ -155,6 +166,53 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       };
     } catch {
       return data;
+    }
+  }, []);
+
+  const streamMissingBannerImages = useCallback(async (items: any[], streamId: number) => {
+    const missingIds = items
+      .filter(item => !item?.imageUrl && !item?.image_1920 && item?.id != null)
+      .map(item => item.id);
+    if (missingIds.length === 0) return;
+
+    const applyBatch = (batchMap: Record<string, string>) => {
+      if (streamId !== bannerStreamIdRef.current) return;
+      if (Object.keys(batchMap).length === 0) return;
+
+      homePageDataRef.current = homePageDataRef.current.map(banner => {
+        const loadedUrl = batchMap[String(banner.id)];
+        return loadedUrl && !banner.imageUrl ? { ...banner, imageUrl: loadedUrl } : banner;
+      });
+
+      setHomePageData(prev => ({
+        ...prev,
+        banners: prev.banners.map(banner => {
+          const loadedUrl = batchMap[String(banner.id)];
+          return loadedUrl && !banner.imageUrl ? { ...banner, imageUrl: loadedUrl } : banner;
+        }),
+      }));
+    };
+
+    const BATCH_SIZE = 2;
+    const chunks: Array<Array<number | string>> = [];
+    for (let i = 0; i < missingIds.length; i += BATCH_SIZE) {
+      chunks.push(missingIds.slice(i, i + BATCH_SIZE));
+    }
+
+    // Load first 2 hero banners immediately for fast time-to-first-image
+    if (chunks.length > 0) {
+      const heroMap = await homeBannerImagesBatch(chunks[0]);
+      applyBatch(heroMap);
+    }
+
+    // Load remaining banner batches concurrently so all slides hydrate fast without blocking
+    if (chunks.length > 1 && streamId === bannerStreamIdRef.current) {
+      await Promise.allSettled(
+        chunks.slice(1).map(async chunk => {
+          const map = await homeBannerImagesBatch(chunk);
+          applyBatch(map);
+        }),
+      );
     }
   }, []);
 
@@ -193,7 +251,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         getDealoftheDay(),
         getNewArrival(),
         getPopularProducts(),
-        homeBanner(),
+        homeBannerMetadata(),
         getAllProducts(50),
       ]);
 
@@ -228,6 +286,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         ? allProductsRaw.products
         : [];
 
+      // Compute resolved banners synchronously outside setState updater (React 19 defers updater execution)
+      const prevImageById = new Map<string, string>();
+      for (const oldBanner of homePageDataRef.current || []) {
+        if (oldBanner?.id != null && (oldBanner.imageUrl || oldBanner.image_1920)) {
+          prevImageById.set(String(oldBanner.id), oldBanner.imageUrl || oldBanner.image_1920);
+        }
+      }
+
+      const resolvedBanners =
+        Array.isArray(bannersData) && bannersData.length > 0
+          ? bannersData.map((b: any) => {
+              const preservedImg = prevImageById.get(String(b.id));
+              return !b.imageUrl && preservedImg ? { ...b, imageUrl: preservedImg } : b;
+            })
+          : homePageDataRef.current;
+
+      homePageDataRef.current = resolvedBanners;
+      bannersCountRef.current = resolvedBanners?.length ?? 0;
+
       setHomePageData(prev => {
         const updated = {
           productCategories:
@@ -251,8 +328,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               ? allProductsData
               : prev.allProducts,
           banners:
-            Array.isArray(bannersData) && bannersData.length > 0
-              ? bannersData
+            resolvedBanners.length > 0
+              ? resolvedBanners
               : prev.banners,
         };
         // Persist lightweight sanitized data to local cache asynchronously
@@ -260,15 +337,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         storage.setJson(HOME_PAGE_CACHE_KEY, sanitized).catch(() => {});
         return updated;
       });
+
+      setBannersLoading(false);
+      if (resolvedBanners.length > 0) {
+        const streamId = ++bannerStreamIdRef.current;
+        streamMissingBannerImages(resolvedBanners, streamId).catch(() => {});
+      }
       lastFetchTimeRef.current = Date.now();
     } catch (error) {
       console.warn('Error fetching home data:', error);
     } finally {
       isFetchingRef.current = false;
+      setBannersLoading(false);
       setPageLoading(false);
       setRefreshing(false);
     }
-  }, [sanitizeDataForStorage]);
+  }, [sanitizeDataForStorage, streamMissingBannerImages]);
 
   // 1. Instant Cache Restoration: loads immediately on startup without network delay
   useEffect(() => {
@@ -279,6 +363,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       try {
         const cached = await storage.getJson<any>(HOME_PAGE_CACHE_KEY);
         if (cached && isMounted) {
+          let hydratedBanners = Array.isArray(cached.banners) ? cached.banners : [];
+          if (hydratedBanners.length > 0) {
+            const cachedBannerImgs = await getCachedBannerImages(hydratedBanners);
+            if (!isMounted) return;
+            hydratedBanners = hydratedBanners.map((b: any) => {
+              const imgUrl = b.imageUrl || cachedBannerImgs[String(b.id)];
+              return imgUrl ? { ...b, imageUrl: imgUrl } : b;
+            });
+            homePageDataRef.current = hydratedBanners;
+            bannersCountRef.current = hydratedBanners.length;
+            setBannersLoading(false);
+          }
+
           setHomePageData(prev => ({
             productCategories:
               Array.isArray(cached.productCategories) && cached.productCategories.length > 0
@@ -301,8 +398,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 ? cached.allProducts
                 : prev.allProducts,
             banners:
-              Array.isArray(cached.banners) && cached.banners.length > 0
-                ? cached.banners
+              hydratedBanners.length > 0
+                ? hydratedBanners
                 : prev.banners,
           }));
 
@@ -320,21 +417,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         console.warn('Could not restore cached home data:', err);
       } finally {
         // Fetch fresh data immediately on startup
-        getHomePageData(false);
+        if (isMounted) {
+          getHomePageData(false);
+        }
       }
     };
 
     restoreCachedHomeData();
     return () => {
       isMounted = false;
+      bannerStreamIdRef.current += 1;
     };
   }, [getHomePageData]);
 
   useFocusEffect(
     useCallback(() => {
       setSelectedCategoryTab('all');
-      // Only refresh in background if cache is older than 45 seconds to prevent re-render jumps
-      if (Date.now() - lastFetchTimeRef.current > 45000) {
+      // Refresh in background if cache is older than 45 seconds or banners never loaded
+      if (Date.now() - lastFetchTimeRef.current > 45000 || bannersCountRef.current === 0) {
         getHomePageData(false);
       }
     }, [getHomePageData])
@@ -645,6 +745,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             {/* Promotional Banner Slider */}
             <BannerSlider
               banners={homePageData?.banners}
+              loading={bannersLoading}
+              isAutoPlayPaused={!isFocused}
               onPressBanner={banner => {
                 const rawBanner = banner?.rawItem || banner;
                 const bannerTitle =

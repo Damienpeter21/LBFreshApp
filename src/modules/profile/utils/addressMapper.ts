@@ -3,6 +3,17 @@ import { API_SETTINGS } from '../../../app/config';
 import { AddressType, SavedAddress } from '../types/address';
 import { CustomerAddressPayload } from '../services/customerService';
 
+const toValidGeoFloat = (val: unknown): number | undefined => {
+  if (val === undefined || val === null || val === false || val === '') {
+    return undefined;
+  }
+  const num = Number(val);
+  if (!Number.isFinite(num) || num === 0 || Math.abs(num) > 180) {
+    return undefined;
+  }
+  return Number(num.toFixed(7));
+};
+
 /**
  * Checks whether an Odoo partner record contains a genuine delivery street address.
  * Bare customer contact profiles (with no street/flat address) are not delivery addresses.
@@ -40,8 +51,19 @@ export const mapOdooPartnerToSavedAddress = (
   const name = String(rawPartner.name || rawPartner.contact_name || 'My Address');
   const phone = String(rawPartner.phone || rawPartner.mobile || '');
   const flatNo = String(rawPartner.street || rawPartner.house_no || rawPartner.flat_no || '').trim();
-  const streetArea = String(rawPartner.street2 || rawPartner.area || rawPartner.locality || '').trim();
-  const landmark = rawPartner.landmark || undefined;
+  const rawStreet2 = String(rawPartner.street2 || rawPartner.area || rawPartner.locality || '').trim();
+
+  // Extract optional embedded landmark cleanly so edits don't duplicate "Landmark:"
+  let streetArea = rawStreet2;
+  let landmark = rawPartner.landmark ? String(rawPartner.landmark).trim() : undefined;
+  const landmarkMatch = rawStreet2.match(/^(.*?)(?:,\s*)?Landmark:\s*(.+)$/i);
+  if (landmarkMatch) {
+    streetArea = (landmarkMatch[1] || '').trim();
+    if (!landmark && landmarkMatch[2]) {
+      landmark = landmarkMatch[2].trim();
+    }
+  }
+
   const city = String(rawPartner.city || '');
   const pincode = String(rawPartner.zip || rawPartner.pincode || rawPartner.postal_code || '');
 
@@ -69,22 +91,16 @@ export const mapOdooPartnerToSavedAddress = (
 
   const isVerified = Boolean(
     rawPartner.is_verified ||
-    rawPartner.verified ||
-    rawPartner.is_deliverable ||
-    rawPartner.delivery_verified ||
-    rawPartner.state === 'verified',
+      rawPartner.verified ||
+      rawPartner.is_deliverable ||
+      rawPartner.delivery_verified ||
+      rawPartner.state === 'verified',
   );
 
-  const parseCoord = (val: any): number | undefined => {
-    if (val !== undefined && val !== null && val !== false && val !== '') {
-      const num = Number(val);
-      if (!isNaN(num) && num !== 0) return num;
-    }
-    return undefined;
-  };
-
-  const latitude = parseCoord(rawPartner.latitude) ?? parseCoord(rawPartner.partner_latitude);
-  const longitude = parseCoord(rawPartner.longitude) ?? parseCoord(rawPartner.partner_longitude);
+  const latitude =
+    toValidGeoFloat(rawPartner.latitude) ?? toValidGeoFloat(rawPartner.partner_latitude);
+  const longitude =
+    toValidGeoFloat(rawPartner.longitude) ?? toValidGeoFloat(rawPartner.partner_longitude);
 
   let type: AddressType = 'HOME';
   const nameLower = name.toLowerCase();
@@ -117,28 +133,31 @@ export const mapOdooPartnerToSavedAddress = (
 
 /**
  * Converts a `SavedAddress` or partial address into a `CustomerAddressPayload` for Odoo API.
+ * Sends native floats for both `latitude`/`longitude` and `partner_latitude`/`partner_longitude`.
  */
 export const mapSavedAddressToOdooPayload = (
   addr: Partial<SavedAddress>,
 ): CustomerAddressPayload => {
-  const lat = addr.latitude !== undefined && addr.latitude !== null && !isNaN(Number(addr.latitude))
-    ? String(addr.latitude)
-    : undefined;
-  const lon = addr.longitude !== undefined && addr.longitude !== null && !isNaN(Number(addr.longitude))
-    ? String(addr.longitude)
-    : undefined;
+  const lat = toValidGeoFloat(addr.latitude);
+  const lon = toValidGeoFloat(addr.longitude);
+
+  const area = (addr.streetArea || '').trim();
+  const landmark = (addr.landmark || '').trim();
+  const combinedStreet2 = area && landmark ? `${area}, Landmark: ${landmark}` : area || landmark || undefined;
 
   return {
     name: addr.name || 'Delivery Address',
     phone: addr.phone,
     mobile: addr.phone,
-    street: addr.flatNo || addr.streetArea || '',
-    street2: addr.streetArea || addr.landmark || undefined,
-    city: addr.city || API_SETTINGS.defaultCity,
-    zip: addr.pincode || API_SETTINGS.defaultPostalCode,
+    street: (addr.flatNo || addr.streetArea || '').trim(),
+    street2: combinedStreet2,
+    city: (addr.city || API_SETTINGS.defaultCity).trim(),
+    zip: (addr.pincode || API_SETTINGS.defaultPostalCode).trim(),
     type: 'delivery',
     latitude: lat,
     longitude: lon,
+    partner_latitude: lat,
+    partner_longitude: lon,
     stateId: addr.stateId,
     state_id: addr.stateId,
     countryId: addr.countryId,
