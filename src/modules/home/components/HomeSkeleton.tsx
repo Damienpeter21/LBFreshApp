@@ -34,14 +34,11 @@ export const HomeSkeleton: React.FC = () => {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={[styles.categoryRow, { paddingHorizontal: spacing.md }]}
         >
-          {[80, 95, 75, 110, 85, 90].map((pillWidth, idx) => (
-            <Skeleton
-              key={`cat_skel_${idx}`}
-              width={pillWidth}
-              height={34}
-              borderRadius={17}
-              style={{ marginRight: 8 }}
-            />
+          {[1, 2, 3, 4, 5].map(idx => (
+            <View key={`cat_skel_${idx}`} style={{ alignItems: 'center', width: 92, marginRight: 12 }}>
+              <Skeleton width={84} height={84} borderRadius={18} style={{ marginBottom: 7 }} />
+              <Skeleton width={70} height={12} borderRadius={4} />
+            </View>
           ))}
         </ScrollView>
       </View>

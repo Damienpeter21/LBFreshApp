@@ -54,27 +54,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     let isMounted = true;
 
-    // Guard: For guest / unauthenticated users, restore local cart without deleting
+    // Guard: Unauthenticated / guest users must sign in before using cart
     if (!isAuthenticated || !partnerId) {
-      const loadGuestCart = async () => {
-        try {
-          const guestKey = getCartStorageKey(null);
-          const savedItems = await storage.getJson<CartItem[]>(guestKey);
-          if (savedItems && Array.isArray(savedItems) && isMounted) {
-            setItems(savedItems);
-          } else if (isMounted) {
-            setItems([]);
-          }
-        } catch (e) {
-          console.warn('Could not restore guest cart:', e);
-        } finally {
-          if (isMounted) {
-            setCartOrderId(null);
-            setIsLoading(false);
-          }
-        }
-      };
-      loadGuestCart();
+      setItems([]);
+      setCartOrderId(null);
+      setIsLoading(false);
       return () => {
         isMounted = false;
       };
@@ -89,9 +73,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const savedItems = await storage.getJson<CartItem[]>(uKey);
         const savedOrderIdStr = await storage.getString(oKey);
 
-        let initialItems: CartItem[] = [];
         if (savedItems && Array.isArray(savedItems)) {
-          initialItems = savedItems;
           if (isMounted) setItems(savedItems);
         } else if (isMounted) {
           setItems([]);
@@ -156,35 +138,34 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // ── Add to Cart (Instant Local + Background Odoo API) ────────────────────
   const addToCart = async (incomingProduct: Product, quantity = 1) => {
+    if (!isAuthenticated || !partnerId) {
+      return;
+    }
+
     const product = mapOdooProductToProduct(incomingProduct);
     const prodIdStr = String(product.id);
 
     // 1. Optimistic state & local storage update
-    let updatedItems: CartItem[] = [];
+    const prevItems = itemsRef.current;
+    const idx = prevItems.findIndex(it => String(it.product.id) === prodIdStr);
+    let updatedItems: CartItem[];
     let existingItem: CartItem | undefined;
 
-    setItems(prev => {
-      const idx = prev.findIndex(it => String(it.product.id) === prodIdStr);
-      if (idx > -1) {
-        updatedItems = [...prev];
-        existingItem = updatedItems[idx];
-        updatedItems[idx] = {
-          ...existingItem,
-          quantity: existingItem.quantity + quantity,
-        };
-        return updatedItems;
-      }
+    if (idx > -1) {
+      updatedItems = [...prevItems];
+      existingItem = updatedItems[idx];
+      updatedItems[idx] = {
+        ...existingItem,
+        quantity: existingItem.quantity + quantity,
+      };
+    } else {
       const newItem: CartItem = { product, quantity };
-      updatedItems = [...prev, newItem];
-      return updatedItems;
-    });
-
-    await persistItems(updatedItems);
-
-    // 2. Synchronize with Odoo Cart API (ONLY if authenticated)
-    if (!isAuthenticated || !partnerId) {
-      return;
+      updatedItems = [...prevItems, newItem];
     }
+
+    itemsRef.current = updatedItems;
+    setItems(updatedItems);
+    await persistItems(updatedItems);
 
     try {
       const pid = Number(partnerId);
@@ -235,6 +216,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (createRes?.result) {
           const newOrderId = Number(createRes.result);
+          cartOrderIdRef.current = newOrderId;
           setCartOrderId(newOrderId);
           await storage.set(getCartOrderIdKey(pid), String(newOrderId));
 
@@ -263,6 +245,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // ── Update Quantity (Instant Local + Background Odoo API) ────────────────
   const updateQuantity = async (productId: string, quantity: number) => {
+    if (!isAuthenticated || !partnerId) {
+      return;
+    }
+
     const prodIdStr = String(productId);
 
     if (quantity <= 0) {
@@ -271,25 +257,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     let lineIdToUpdate: number | undefined;
-    let updatedItems: CartItem[] = [];
-
-    setItems(prev => {
-      updatedItems = prev.map(item => {
-        if (String(item.product.id) === prodIdStr) {
-          lineIdToUpdate = item.lineId;
-          return { ...item, quantity };
-        }
-        return item;
-      });
-      return updatedItems;
+    const updatedItems = itemsRef.current.map(item => {
+      if (String(item.product.id) === prodIdStr) {
+        lineIdToUpdate = item.lineId;
+        return { ...item, quantity };
+      }
+      return item;
     });
 
+    itemsRef.current = updatedItems;
+    setItems(updatedItems);
     await persistItems(updatedItems);
-
-    // Sync to Odoo API (ONLY if authenticated)
-    if (!isAuthenticated || !partnerId) {
-      return;
-    }
 
     try {
       if (lineIdToUpdate) {
@@ -320,25 +298,18 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // ── Remove from Cart (Instant Local + Background Odoo API) ───────────────
   const removeFromCart = async (productId: string) => {
-    const prodIdStr = String(productId);
-    let lineIdToRemove: number | undefined;
-    let updatedItems: CartItem[] = [];
-
-    setItems(prev => {
-      const target = prev.find(it => String(it.product.id) === prodIdStr);
-      if (target) {
-        lineIdToRemove = target.lineId;
-      }
-      updatedItems = prev.filter(it => String(it.product.id) !== prodIdStr);
-      return updatedItems;
-    });
-
-    await persistItems(updatedItems);
-
-    // Sync to Odoo API (DELETE Remove Cart Item - ONLY if authenticated)
     if (!isAuthenticated || !partnerId) {
       return;
     }
+
+    const prodIdStr = String(productId);
+    const target = itemsRef.current.find(it => String(it.product.id) === prodIdStr);
+    const lineIdToRemove = target?.lineId;
+    const updatedItems = itemsRef.current.filter(it => String(it.product.id) !== prodIdStr);
+
+    itemsRef.current = updatedItems;
+    setItems(updatedItems);
+    await persistItems(updatedItems);
 
     if (lineIdToRemove) {
       try {
@@ -406,7 +377,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   originalPrice: Number(line.price_unit) || 0,
                   rating: 0,
                   reviewsCount: 0,
-                  imageUrl: `${baseUrl}/web/image/product.template/${prodId}/image_512`,
+                  imageUrl: `${baseUrl}/web/image/product.product/${prodId}/image_512`,
                   category: 'grocery',
                   unit: '1 pc',
                   inStock: true,

@@ -8,6 +8,7 @@ export * from './common/EmptyState';
 export * from './common/HtmlRenderer';
 export * from './common/NoInternetScreen';
 export * from './common/Skeleton';
+export * from './common/SmartImage';
 export * from './common/AlertDialog';
 export * from './common/MapPreview';
 export * from './common/StatusModal';

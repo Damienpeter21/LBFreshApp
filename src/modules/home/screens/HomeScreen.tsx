@@ -3,7 +3,6 @@ import {
   Dimensions,
   FlatList,
   ActivityIndicator,
-  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -13,12 +12,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { Skeleton } from '../../../components';
+import { Skeleton, SmartImage } from '../../../components';
 import { useTheme } from '../../../theme';
 import { useAuth } from '../../auth';
 import { Category, Product } from '../../products/types/product';
 import { ProductCard } from '../../products/components';
-import { mapOdooProductToProduct } from '../../products/utils/productMapper';
+import { mapOdooProductToProduct, resolveProductImageUrls } from '../../products/utils/productMapper';
 import { useCart } from '../../products/context/CartContext';
 import { getAllProducts, searchProducts } from '../../products/services/ProductActions';
 import {
@@ -569,15 +568,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     >
                       {/* Product Thumbnail */}
                       <View style={[styles.itemThumbBox, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
-                        {product.imageUrl ? (
-                          <Image
-                            source={{ uri: product.imageUrl }}
-                            style={styles.itemThumbImage}
-                            resizeMode="contain"
-                          />
-                        ) : (
-                          <Ionicons name="basket-outline" size={20} color={colors.primary} />
-                        )}
+                        {(() => {
+                          const { primary, fallback } = resolveProductImageUrls(product);
+                          return (
+                            <SmartImage
+                              uri={primary}
+                              fallbackUri={fallback}
+                              style={styles.itemThumbImage}
+                              containerStyle={styles.itemThumbImage}
+                              resizeMode="contain"
+                              fallbackComponent={
+                                <Ionicons name="basket-outline" size={20} color={colors.primary} />
+                              }
+                            />
+                          );
+                        })()}
                       </View>
 
                       {/* Product Details */}

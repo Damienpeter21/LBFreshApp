@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   Modal,
   ScrollView,
   StyleSheet,
@@ -12,8 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { AppHeader, EmptyState, Skeleton, useAlertDialog } from '../../../components';
-import { API_SETTINGS } from '../../../app/config/apiSettings';
+import { AppHeader, EmptyState, Skeleton, SmartImage, useAlertDialog } from '../../../components';
 import { storage } from '../../../storage/AsyncStorage';
 import { useLocation } from '../../location';
 import { useTheme } from '../../../theme';
@@ -22,6 +20,7 @@ import { useAddress } from '../../profile';
 import { useCart } from '../context/CartContext';
 import { CartService } from '../services/cartService';
 import { CartItem } from '../types/cart';
+import { resolveProductImageUrls } from '../utils/productMapper';
 
 interface CartScreenProps {
   onBack: () => void;
@@ -341,10 +340,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
         ? item.product.originalPrice * item.quantity
         : 0;
 
-    const baseUrl = (API_SETTINGS?.baseUrl || 'https://lbfreshbasket.com').replace(/\/+$/, '');
-    const imageUrl =
-      item.product.imageUrl ||
-      `${baseUrl}/web/image/product.product/${item.product.id}/image_512`;
+    const { primary: imageUrl, fallback: fallbackImageUrl } = resolveProductImageUrls(item.product);
 
     return (
       <View
@@ -369,10 +365,15 @@ export const CartScreen: React.FC<CartScreenProps> = ({
               },
             ]}
           >
-            <Image
-              source={{ uri: imageUrl }}
+            <SmartImage
+              uri={imageUrl}
+              fallbackUri={fallbackImageUrl}
               style={styles.itemImage}
+              containerStyle={styles.itemImage}
               resizeMode="contain"
+              fallbackComponent={
+                <Ionicons name="basket-outline" size={26} color={colors.primary} />
+              }
             />
           </View>
 

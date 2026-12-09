@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Dimensions,
   FlatList,
-  Image,
   Modal,
   ScrollView,
   StyleSheet,
@@ -14,14 +13,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { API_SETTINGS } from '../../../app/config';
-import { AppHeader, Skeleton, useStatusModal } from '../../../components';
+import { AppHeader, Skeleton, SmartImage, useStatusModal } from '../../../components';
 import { useTheme } from '../../../theme';
 import { useAuth } from '../../auth';
 import { useAddress, SavedAddress } from '../../profile';
 import { useCart } from '../context/CartContext';
 import { CartService } from '../services/cartService';
 import { LoyaltyService, LoyaltyCoupon } from '../services/loyaltyService';
+import { resolveProductImageUrls } from '../utils/productMapper';
 
 export interface ShippingCarrier {
   id: number;
@@ -525,10 +524,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           {items.map((item, idx) => {
             const rawName = item.product.name || 'Fresh Product';
             const cleanName = rawName.replace(/^\[.*?\]\s*/, '').trim() || rawName;
-            const baseUrl = (API_SETTINGS?.baseUrl || 'https://lbfreshbasket.com').replace(/\/+$/, '');
-            const imageUrl =
-              item.product.imageUrl ||
-              `${baseUrl}/web/image/product.product/${item.product.id}/image_512`;
+            const { primary: imageUrl, fallback: fallbackImageUrl } = resolveProductImageUrls(item.product);
 
             return (
               <View
@@ -552,10 +548,15 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                     },
                   ]}
                 >
-                  <Image
-                    source={{ uri: imageUrl }}
+                  <SmartImage
+                    uri={imageUrl}
+                    fallbackUri={fallbackImageUrl}
                     style={styles.itemImage}
+                    containerStyle={styles.itemImage}
                     resizeMode="contain"
+                    fallbackComponent={
+                      <Ionicons name="basket-outline" size={22} color={colors.primary} />
+                    }
                   />
                 </View>
 

@@ -1,13 +1,14 @@
 import React from 'react';
 import {
-  Image,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { SmartImage } from '../../../components';
 import { useTheme } from '../../../theme';
+import { resolveProductImageUrls } from '../../products/utils/productMapper';
 import { Order } from '../types';
 
 interface OrderCardProps {
@@ -211,17 +212,23 @@ export const OrderCard: React.FC<OrderCardProps> = ({
               },
             ]}
           >
-            {primaryItem?.product?.imageUrl ? (
-              <Image
-                source={{ uri: primaryItem.product.imageUrl }}
-                style={[styles.singleThumbImage, { borderRadius: borderRadius.lg }]}
-                resizeMode="cover"
-              />
-            ) : (
-              <View style={styles.singleThumbPlaceholder}>
-                <Ionicons name="basket-outline" size={26} color={colors.primary} />
-              </View>
-            )}
+            {(() => {
+              const { primary, fallback } = resolveProductImageUrls(primaryItem?.product);
+              return (
+                <SmartImage
+                  uri={primary}
+                  fallbackUri={fallback}
+                  style={[styles.singleThumbImage, { borderRadius: borderRadius.lg }]}
+                  containerStyle={styles.singleThumbPlaceholder}
+                  resizeMode="cover"
+                  fallbackComponent={
+                    <View style={styles.singleThumbPlaceholder}>
+                      <Ionicons name="basket-outline" size={26} color={colors.primary} />
+                    </View>
+                  }
+                />
+              );
+            })()}
             {primaryItem && primaryItem.quantity > 1 && (
               <View
                 style={[
@@ -328,17 +335,23 @@ export const OrderCard: React.FC<OrderCardProps> = ({
                   },
                 ]}
               >
-                {it.product.imageUrl ? (
-                  <Image
-                    source={{ uri: it.product.imageUrl }}
-                    style={[styles.multiThumbImage, { borderRadius: borderRadius.md }]}
-                    resizeMode="cover"
-                  />
-                ) : (
-                  <View style={styles.singleThumbPlaceholder}>
-                    <Ionicons name="basket-outline" size={18} color={colors.primary} />
-                  </View>
-                )}
+                {(() => {
+                  const { primary, fallback } = resolveProductImageUrls(it.product);
+                  return (
+                    <SmartImage
+                      uri={primary}
+                      fallbackUri={fallback}
+                      style={[styles.multiThumbImage, { borderRadius: borderRadius.md }]}
+                      containerStyle={styles.singleThumbPlaceholder}
+                      resizeMode="cover"
+                      fallbackComponent={
+                        <View style={styles.singleThumbPlaceholder}>
+                          <Ionicons name="basket-outline" size={18} color={colors.primary} />
+                        </View>
+                      }
+                    />
+                  );
+                })()}
                 {it.quantity > 1 && (
                   <View
                     style={[

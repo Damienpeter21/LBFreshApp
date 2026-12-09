@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Dimensions,
   FlatList,
-  Image,
   RefreshControl,
   StyleSheet,
   Text,
@@ -12,7 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { Skeleton } from '../../../components';
+import { Skeleton, SmartImage } from '../../../components';
 import { useTheme } from '../../../theme';
 import { formatOdooImage, getProductCategoriesData } from '../../home/services/HomeActions';
 import { API_SETTINGS } from '../../../app/config';
@@ -21,6 +20,90 @@ import { Category } from '../types/product';
 
 const { width } = Dimensions.get('window');
 const CARD_WIDTH = (width - 44) / 2;
+const CATEGORY_IMAGE_HEIGHT = Math.max(136, Math.round(CARD_WIDTH * 0.84));
+const CATEGORY_CARD_HEIGHT = CATEGORY_IMAGE_HEIGHT + 74;
+
+interface CategoryGridCardProps {
+  item: Category;
+  onPress: (categoryId: string, categoryName: string) => void;
+}
+
+const CategoryGridCard: React.FC<CategoryGridCardProps> = ({ item, onPress }) => {
+  const { colors, borderRadius } = useTheme();
+
+  const rawName = typeof item?.name === 'string' ? item.name : 'Category';
+  const categoryId = String(item?.id ?? '');
+  const productCount = Number((item as any)?.product_count ?? 0);
+  const hasExplicitImageKey = 'imageUrl' in (item as any);
+  const rawResolved = formatOdooImage(item.image_1920 || (item as any).imageUrl);
+  const upgradedUrl = rawResolved
+    ? rawResolved.replace('width=256&height=256', 'width=512&height=512')
+    : undefined;
+  const fallbackUrl =
+    !hasExplicitImageKey && item?.id && String(item.id) !== 'all'
+      ? `${API_SETTINGS.baseUrl}/web/image/product.category/${item.id}/image_1920?width=512&height=512`
+      : undefined;
+  const imageUrl = upgradedUrl || fallbackUrl;
+  const initials = rawName.slice(0, 2).toUpperCase();
+
+  return (
+    <TouchableOpacity
+      onPress={() => onPress(categoryId, rawName)}
+      activeOpacity={0.86}
+      style={[
+        styles.categoryCard,
+        {
+          width: CARD_WIDTH,
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          borderRadius: borderRadius.lg + 2,
+        },
+      ]}
+    >
+      {/* Hero Category Image from API */}
+      <View style={[styles.imageContainer, { backgroundColor: colors.surfaceVariant }]}>
+        <SmartImage
+          uri={imageUrl}
+          style={styles.cardImage}
+          containerStyle={styles.cardImage}
+          resizeMode="contain"
+          fallbackComponent={
+            <View style={[styles.placeholderBox, { backgroundColor: `${colors.primary}12` }]}>
+              <Text style={[styles.placeholderInitials, { color: colors.primary }]}>
+                {initials}
+              </Text>
+            </View>
+          }
+        />
+
+        {/* Product Count Pill */}
+        {productCount > 0 && (
+          <View style={[styles.countBadgeOverlay, { backgroundColor: 'rgba(0, 0, 0, 0.65)' }]}>
+            <Text style={styles.countBadgeOverlayText}>{productCount} items</Text>
+          </View>
+        )}
+      </View>
+
+      {/* Category Details (uniform height across 1-line and 2-line titles) */}
+      <View style={styles.cardInfo}>
+        <Text
+          style={[styles.categoryName, { color: colors.textPrimary }]}
+          numberOfLines={2}
+          ellipsizeMode="tail"
+          maxFontSizeMultiplier={1.15}
+        >
+          {rawName}
+        </Text>
+        <View style={styles.actionRow}>
+          <Text style={[styles.exploreText, { color: colors.primary }]} maxFontSizeMultiplier={1.15}>
+            Explore
+          </Text>
+          <Ionicons name="arrow-forward" size={13} color={colors.primary} />
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+};
 
 interface CategoriesScreenProps {
   initialCategories?: Category[];
@@ -36,7 +119,7 @@ export const CategoriesScreen: React.FC<CategoriesScreenProps> = ({
   onNavigateToCart,
 }) => {
   const insets = useSafeAreaInsets();
-  const { colors, spacing, borderRadius, isDark } = useTheme();
+  const { colors, borderRadius } = useTheme();
   const { totalQuantity, totalAmount } = useCart();
 
   const [categories, setCategories] = useState<Category[]>(initialCategories ?? []);
@@ -199,10 +282,10 @@ export const CategoriesScreen: React.FC<CategoriesScreenProps> = ({
                 },
               ]}
             >
-              <Skeleton width="100%" height={110} borderRadius={borderRadius.lg} />
-              <View style={{ padding: 10 }}>
+              <Skeleton width="100%" height={CATEGORY_IMAGE_HEIGHT} borderRadius={0} />
+              <View style={styles.cardInfo}>
                 <Skeleton width="80%" height={14} borderRadius={4} style={{ marginBottom: 6 }} />
-                <Skeleton width="45%" height={11} borderRadius={4} />
+                <Skeleton width="45%" height={12} borderRadius={4} />
               </View>
             </View>
           ))}
@@ -245,74 +328,7 @@ export const CategoriesScreen: React.FC<CategoriesScreenProps> = ({
           }
           renderItem={({ item }) => {
             if (!item) return null;
-
-            const rawName = typeof item?.name === 'string' ? item.name : 'Category';
-            const categoryId = String(item?.id ?? '');
-            const productCount = Number((item as any)?.product_count ?? 0);
-            const fallbackUrl = item?.id && String(item.id) !== 'all'
-              ? `${API_SETTINGS.baseUrl}/web/image/product.category/${item.id}/image_1920?width=256&height=256`
-              : undefined;
-            const imageUrl =
-              formatOdooImage(item.image_1920 || (item as any).imageUrl) || fallbackUrl;
-            const initials = rawName.slice(0, 2).toUpperCase();
-
-            return (
-              <TouchableOpacity
-                onPress={() => onSelectCategory(categoryId, rawName)}
-                activeOpacity={0.86}
-                style={[
-                  styles.categoryCard,
-                  {
-                    width: CARD_WIDTH,
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                    borderRadius: borderRadius.lg + 2,
-                  },
-                ]}
-              >
-                {/* Hero Category Image from API */}
-                <View style={styles.imageContainer}>
-                  {imageUrl ? (
-                    <Image
-                      source={{ uri: imageUrl }}
-                      style={styles.cardImage}
-                      resizeMode="cover"
-                    />
-                  ) : (
-                    <View style={[styles.placeholderBox, { backgroundColor: `${colors.primary}12` }]}>
-                      <Text style={[styles.placeholderInitials, { color: colors.primary }]}>
-                        {initials}
-                      </Text>
-                    </View>
-                  )}
-
-                  {/* Product Count Pill */}
-                  {productCount > 0 && (
-                    <View style={[styles.countBadgeOverlay, { backgroundColor: 'rgba(0, 0, 0, 0.65)' }]}>
-                      <Text style={styles.countBadgeOverlayText}>
-                        {productCount} items
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                {/* Category Details */}
-                <View style={styles.cardInfo}>
-                  <Text
-                    style={[styles.categoryName, { color: colors.textPrimary }]}
-                    numberOfLines={2}
-                  >
-                    {rawName}
-                  </Text>
-                  <View style={styles.actionRow}>
-                    <Text style={[styles.exploreText, { color: colors.primary }]}>
-                      Explore
-                    </Text>
-                    <Ionicons name="arrow-forward" size={13} color={colors.primary} />
-                  </View>
-                </View>
-              </TouchableOpacity>
-            );
+            return <CategoryGridCard item={item} onPress={onSelectCategory} />;
           }}
         />
       )}
@@ -453,6 +469,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   categoryCard: {
+    height: CATEGORY_CARD_HEIGHT,
     borderWidth: 1,
     overflow: 'hidden',
     shadowColor: '#000',
@@ -463,9 +480,9 @@ const styles = StyleSheet.create({
   },
   imageContainer: {
     width: '100%',
-    height: 116,
+    height: CATEGORY_IMAGE_HEIGHT,
+    padding: 6,
     position: 'relative',
-    backgroundColor: '#E5E7EB',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -498,20 +515,20 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   cardInfo: {
+    flex: 1,
     padding: 10,
     justifyContent: 'space-between',
-    minHeight: 64,
   },
   categoryName: {
     fontSize: 13.5,
     fontWeight: '800',
     letterSpacing: -0.2,
     lineHeight: 17,
+    height: 34,
   },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 6,
   },
   exploreText: {
     fontSize: 11.5,
@@ -526,6 +543,7 @@ const styles = StyleSheet.create({
     paddingTop: 14,
   },
   skeletonCard: {
+    height: CATEGORY_CARD_HEIGHT,
     marginBottom: 14,
     borderWidth: 1,
     overflow: 'hidden',

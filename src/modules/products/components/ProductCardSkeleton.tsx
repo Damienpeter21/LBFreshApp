@@ -63,7 +63,9 @@ export const ProductCardSkeleton: React.FC<ProductCardSkeletonProps> = ({
 
 const styles = StyleSheet.create({
   card: {
+    height: 280,
     borderWidth: 1,
+    marginVertical: 4,
     marginBottom: 12,
     justifyContent: 'flex-start',
   },

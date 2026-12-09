@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Modal,
   ScrollView,
   StyleSheet,
@@ -12,14 +11,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { AppHeader, EmptyState, Skeleton, useStatusModal } from '../../../components';
-import { API_SETTINGS } from '../../../app/config';
+import { AppHeader, EmptyState, Skeleton, SmartImage, useStatusModal } from '../../../components';
 import { useTheme } from '../../../theme';
 import { useAuth } from '../../auth';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { Product } from '../types/product';
-import { mapOdooProductToProduct } from '../utils/productMapper';
+import { mapOdooProductToProduct, resolveProductImageUrls } from '../utils/productMapper';
 import {
   addProductReview,
   getAllProductReviews,
@@ -127,9 +125,8 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
   const { isInWishlist, toggleWishlist } = useWishlist();
   const { showStatusModal } = useStatusModal();
 
-  const [imageError, setImageError] = useState(false);
-  const [triedFallback, setTriedFallback] = useState(false);
   const [heroImageUri, setHeroImageUri] = useState<string | undefined>(undefined);
+  const [heroFallbackUri, setHeroFallbackUri] = useState<string | undefined>(undefined);
   const [liveDetails, setLiveDetails] = useState<any>(null);
   const [reviews, setReviews] = useState<any[]>([]);
   const [loadingReviews, setLoadingReviews] = useState<boolean>(false);
@@ -144,27 +141,30 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
   );
 
   useEffect(() => {
-    setHeroImageUri(product?.imageUrl);
-    setImageError(false);
-    setTriedFallback(false);
-  }, [product?.id, product?.imageUrl]);
+    const resolved = resolveProductImageUrls(product);
+    setHeroImageUri(resolved.primary);
+    setHeroFallbackUri(resolved.fallback);
+  }, [product]);
 
-  // 1. Fetch live product details (Postman: "Over Product All Rationgs")
+  // 1. Fetch live product details (pass both variant ID and template ID so the exact record is read)
+  const productId = product?.id;
+  const explicitTmplId = product?.templateId ?? (product as any)?.product_tmpl_id;
   useEffect(() => {
-    if (!product?.id) return;
+    if (!productId) return;
     let isMounted = true;
-    getProductDetails(product.id)
+    getProductDetails(productId, explicitTmplId)
       .then(res => {
         const details = Array.isArray(res?.result) ? res.result[0] : res?.result;
         if (isMounted && details) {
           setLiveDetails(details);
           const rawImg = details.image_512 || details.image_256 || details.image_1920;
-          if (typeof rawImg === 'string' && rawImg.trim()) {
+          if (typeof rawImg === 'string' && rawImg.trim() && rawImg.trim() !== 'false') {
             const formatted =
               rawImg.startsWith('http') || rawImg.startsWith('data:')
                 ? rawImg.trim()
                 : `data:image/jpeg;base64,${rawImg.trim()}`;
-            setHeroImageUri(prev => prev || formatted);
+            // Prefer fresh DB image_512 over network URLs so unpublished/cached images never stall
+            setHeroImageUri(prev => (prev?.startsWith('data:') ? prev : formatted));
           }
         }
       })
@@ -173,7 +173,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [product?.id]);
+  }, [productId, explicitTmplId]);
 
   const targetTmplId = React.useMemo(() => {
     if (!product) return null;
@@ -185,7 +185,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
   }, [product]);
 
   // 2. Fetch all product reviews (Postman: "All my rationgs")
-  const loadProductReviews = async () => {
+  const loadProductReviews = React.useCallback(async () => {
     if (!targetTmplId) return;
     setLoadingReviews(true);
     try {
@@ -208,11 +208,11 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
     } finally {
       setLoadingReviews(false);
     }
-  };
+  }, [targetTmplId, product?.id]);
 
   useEffect(() => {
     loadProductReviews();
-  }, [targetTmplId]);
+  }, [loadProductReviews]);
 
   // 3. Submit Customer Review (Postman: "Customer Add Ratings")
   const handleSubmitReview = async () => {
@@ -263,14 +263,14 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
 
   const handleBuyNow = () => {
     if (!product) return;
+    if (!isAuthenticated) {
+      onRequireAuthForCheckout();
+      return;
+    }
     if (quantity === 0) {
       addToCart(product, 1);
     }
-    if (!isAuthenticated) {
-      onRequireAuthForCheckout();
-    } else {
-      onNavigateToCart();
-    }
+    onNavigateToCart();
   };
 
   if (!product) {
@@ -346,42 +346,35 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
       >
         {/* Product Hero Image / Modern Placeholder */}
         <View style={[styles.heroContainer, { backgroundColor: colors.surfaceVariant }]}>
-          {heroImageUri && !imageError ? (
-            <Image
-              source={{ uri: heroImageUri }}
-              style={styles.heroImage}
-              resizeMode="contain"
-              onError={() => {
-                if (!triedFallback && product?.id && heroImageUri?.includes('product.template')) {
-                  setTriedFallback(true);
-                  const baseUrl = (API_SETTINGS?.baseUrl || 'https://lbfreshbasket.com').replace(/\/+$/, '');
-                  setHeroImageUri(`${baseUrl}/web/image/product.product/${product.id}/image_512`);
-                } else {
-                  setImageError(true);
-                }
-              }}
-            />
-          ) : (
-            <View style={styles.heroPlaceholder}>
-              <View
-                style={[
-                  styles.heroIconCircle,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <Ionicons name={categoryIcon} size={64} color={colors.primary} />
+          <SmartImage
+            uri={heroImageUri}
+            fallbackUri={heroFallbackUri}
+            style={styles.heroImage}
+            containerStyle={styles.heroImage}
+            resizeMode="contain"
+            showLoader
+            fallbackComponent={
+              <View style={styles.heroPlaceholder}>
+                <View
+                  style={[
+                    styles.heroIconCircle,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Ionicons name={categoryIcon} size={64} color={colors.primary} />
+                </View>
+                <View style={[styles.verifiedPill, { backgroundColor: colors.primaryVariant }]}>
+                  <Ionicons name="shield-checkmark" size={12} color={colors.secondary} style={{ marginRight: 4 }} />
+                  <Text style={[styles.verifiedPillText, { color: colors.onPrimary }]}>
+                    LBFresh 100% Quality Guaranteed
+                  </Text>
+                </View>
               </View>
-              <View style={[styles.verifiedPill, { backgroundColor: colors.primaryVariant }]}>
-                <Ionicons name="shield-checkmark" size={12} color={colors.secondary} style={{ marginRight: 4 }} />
-                <Text style={[styles.verifiedPillText, { color: colors.onPrimary }]}>
-                  LBFresh 100% Quality Guaranteed
-                </Text>
-              </View>
-            </View>
-          )}
+            }
+          />
 
           {discount > 0 && (
             <View style={[styles.discountBadge, { backgroundColor: '#DC2626' }]}>
@@ -801,7 +794,13 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
             </TouchableOpacity>
             <Text style={[styles.stepperQty, { color: colors.primary }]}>{quantity}</Text>
             <TouchableOpacity
-              onPress={() => updateQuantity(product.id, quantity + 1)}
+              onPress={() => {
+                if (!isAuthenticated) {
+                  onRequireAuthForCheckout();
+                  return;
+                }
+                updateQuantity(product.id, quantity + 1);
+              }}
               style={styles.stepperBtn}
               activeOpacity={0.7}
             >

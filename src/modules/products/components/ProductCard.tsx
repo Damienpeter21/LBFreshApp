@@ -1,12 +1,13 @@
 import React from 'react';
-import { Dimensions, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Dimensions, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { API_SETTINGS } from '../../../app/config';
+import { SmartImage } from '../../../components';
 import { useTheme } from '../../../theme';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { Product } from '../types/product';
+import { resolveProductImageUrls } from '../utils/productMapper';
 
 const { width } = Dimensions.get('window');
 const DEFAULT_CARD_WIDTH = (width - 36) / 2;
@@ -48,9 +49,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const { items, addToCart, updateQuantity } = useCart();
   const { isInWishlist, toggleWishlist } = useWishlist();
 
-  if (!product) return null;
-
-  const productId = String(product.id ?? '');
+  const productId = String(product?.id ?? '');
   const isFavorite = productId ? isInWishlist(productId) : false;
 
   const cartItem = productId ? items.find(item => String(item?.product?.id) === productId) : undefined;
@@ -76,26 +75,30 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const handleDecrement = (e: any) => {
     e?.stopPropagation?.();
+    if (!isAuthenticated) {
+      onRequireAuth?.();
+      return;
+    }
     updateQuantity(product.id, quantity - 1);
   };
 
-  const rawItem = product as any;
+  const rawItem = (product ?? {}) as any;
   const category =
     Array.isArray(rawItem?.categ_id) && rawItem.categ_id[1]
       ? String(rawItem.categ_id[1]).split('/').pop()?.trim()
-      : product.category ?? 'Grocery';
+      : product?.category ?? 'Grocery';
 
   const categoryIcon = getCategoryIcon(category);
 
   const price =
-    product.price !== undefined
+    product?.price !== undefined
       ? product.price
       : rawItem.discounted_price !== undefined && rawItem.discounted_price > 0
       ? rawItem.discounted_price
       : rawItem.list_price ?? 0;
 
   const rawOriginalPrice =
-    product.originalPrice !== undefined && product.originalPrice > 0
+    product?.originalPrice !== undefined && product.originalPrice > 0
       ? product.originalPrice
       : rawItem.mrp_price && rawItem.mrp_price > 0
       ? rawItem.mrp_price
@@ -104,7 +107,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const originalPrice = rawOriginalPrice > price ? rawOriginalPrice : price;
 
   const discount =
-    product.discountPercentage !== undefined && product.discountPercentage > 0
+    product?.discountPercentage !== undefined && product.discountPercentage > 0
       ? product.discountPercentage
       : rawItem.discount_percentage !== undefined && rawItem.discount_percentage > 0
       ? rawItem.discount_percentage
@@ -113,18 +116,18 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       : 0;
 
   const rating =
-    product.rating !== undefined && product.rating > 0
+    product?.rating !== undefined && product.rating > 0
       ? product.rating
       : rawItem.lb_rating_avg && rawItem.lb_rating_avg > 0
       ? rawItem.lb_rating_avg
       : 0;
 
   let unit =
-    product.unit ??
+    product?.unit ??
     rawItem.uom_name ??
     (Array.isArray(rawItem.uom_id) ? rawItem.uom_id[1] : '1 unit');
 
-  const weightMatch = (product.name ?? '').match(
+  const weightMatch = (product?.name ?? '').match(
     /(\d+(\.\d+)?\s*(kg|g|gm|l|ml|ltr|pack|pcs|units|kg|g|g\b|kg\b))/i,
   );
   if (weightMatch && (!unit || unit === 'Units' || unit === 'Unit' || unit === '1 unit')) {
@@ -132,7 +135,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   }
 
   const deliveryTime =
-    product.deliveryTime ??
+    product?.deliveryTime ??
     (rawItem.delivery_time_days !== undefined
       ? rawItem.delivery_time_days === 0
         ? '15 mins'
@@ -141,52 +144,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         : `${rawItem.delivery_time_days} days`
       : '15 mins');
 
-  // Image resolution: supports base64, template route, and variant route
-  const rawImage =
-    product.imageUrl ||
-    rawItem.image_512 ||
-    rawItem.image_256 ||
-    rawItem.image_128 ||
-    rawItem.image_1920;
-  const initialImageUrl = React.useMemo(() => {
-    if (typeof rawImage === 'string' && rawImage.trim()) {
-      if (rawImage.startsWith('http://') || rawImage.startsWith('https://') || rawImage.startsWith('data:image')) {
-        return rawImage.trim();
-      }
-      return `data:image/jpeg;base64,${rawImage.trim()}`;
-    }
-    const baseUrl = (API_SETTINGS?.baseUrl || 'https://lbfreshbasket.com').replace(/\/+$/, '');
-    if (rawItem.product_tmpl_id) {
-      const tmplId = Array.isArray(rawItem.product_tmpl_id) ? rawItem.product_tmpl_id[0] : rawItem.product_tmpl_id;
-      if (tmplId) return `${baseUrl}/web/image/product.template/${tmplId}/image_512`;
-    }
-    if (rawItem.id) {
-      return `${baseUrl}/web/image/product.template/${rawItem.id}/image_512`;
-    }
-    return undefined;
-  }, [rawImage, rawItem.id, rawItem.product_tmpl_id]);
+  // Image resolution: prefers product.product variant URL, falls back to template URL
+  const { primary: primaryImageUrl, fallback: fallbackImageUrl } = React.useMemo(
+    () => resolveProductImageUrls(product),
+    [product],
+  );
 
-  const [currentImageUrl, setCurrentImageUrl] = React.useState<string | undefined>(initialImageUrl);
-  const [triedFallback, setTriedFallback] = React.useState(false);
-  const [imageError, setImageError] = React.useState(false);
-
-  // Reset image states when product changes (fixes card recycling bug in FlatList)
-  React.useEffect(() => {
-    setCurrentImageUrl(initialImageUrl);
-    setTriedFallback(false);
-    setImageError(false);
-  }, [initialImageUrl, product.id]);
-
-  const handleImageError = () => {
-    if (!triedFallback && rawItem.id && currentImageUrl?.includes('product.template')) {
-      // Auto-fallback to product.product route if product.template fails
-      setTriedFallback(true);
-      const baseUrl = (API_SETTINGS?.baseUrl || 'https://lbfreshbasket.com').replace(/\/+$/, '');
-      setCurrentImageUrl(`${baseUrl}/web/image/product.product/${rawItem.id}/image_512`);
-    } else {
-      setImageError(true);
-    }
-  };
+  if (!product) return null;
 
   return (
     <TouchableOpacity
@@ -232,35 +196,32 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           },
         ]}
       >
-        {currentImageUrl && !imageError ? (
-          <Image
-            source={{
-              uri: currentImageUrl,
-              cache: 'force-cache',
-            }}
-            style={styles.productImage}
-            resizeMode="contain"
-            fadeDuration={200}
-            onError={handleImageError}
-          />
-        ) : (
-          <View style={styles.placeholderBox}>
-            <View
-              style={[
-                styles.iconCircle,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                },
-              ]}
-            >
-              <Ionicons name={categoryIcon} size={28} color={colors.primary} />
+        <SmartImage
+          uri={primaryImageUrl}
+          fallbackUri={fallbackImageUrl}
+          style={styles.productImage}
+          containerStyle={styles.productImage}
+          resizeMode="contain"
+          fadeDuration={200}
+          fallbackComponent={
+            <View style={styles.placeholderBox}>
+              <View
+                style={[
+                  styles.iconCircle,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Ionicons name={categoryIcon} size={28} color={colors.primary} />
+              </View>
+              <Text style={[styles.placeholderLabel, { color: colors.textSecondary }]}>
+                {(category ?? 'ESSENTIAL').toUpperCase()}
+              </Text>
             </View>
-            <Text style={[styles.placeholderLabel, { color: colors.textSecondary }]}>
-              {(category ?? 'ESSENTIAL').toUpperCase()}
-            </Text>
-          </View>
-        )}
+          }
+        />
 
         {/* Floating Wishlist Heart Button */}
         <TouchableOpacity
@@ -311,36 +272,60 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         ) : null}
       </View>
 
-      {/* Title */}
+      {/* Title (fixed 2-line slot so 1-line and 2-line titles stay aligned) */}
       <Text
         style={[styles.title, { color: colors.textPrimary }]}
         numberOfLines={2}
+        ellipsizeMode="tail"
+        maxFontSizeMultiplier={1.15}
       >
         {product.name ?? 'Product'}
       </Text>
 
       {/* Unit Row */}
-      <Text style={[styles.unit, { color: colors.textSecondary }]} numberOfLines={1}>
+      <Text
+        style={[styles.unit, { color: colors.textSecondary }]}
+        numberOfLines={1}
+        ellipsizeMode="tail"
+        maxFontSizeMultiplier={1.15}
+      >
         {unit}
       </Text>
 
-      {/* Category Row */}
-      {category ? (
-        <View style={[styles.categoryPill, { backgroundColor: colors.surfaceVariant }]}>
-          <Text style={[styles.categoryText, { color: colors.primary }]} numberOfLines={1}>
-            {category}
-          </Text>
-        </View>
-      ) : null}
+      {/* Category Row (reserved slot height for uniform card sizing) */}
+      <View style={styles.categorySlot}>
+        {category ? (
+          <View style={[styles.categoryPill, { backgroundColor: colors.surfaceVariant }]}>
+            <Text
+              style={[styles.categoryText, { color: colors.primary }]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              maxFontSizeMultiplier={1.15}
+            >
+              {category}
+            </Text>
+          </View>
+        ) : null}
+      </View>
 
       {/* Price & Action Row */}
       <View style={styles.bottomRow}>
         <View style={styles.priceContainer}>
-          <Text style={[styles.price, { color: colors.textPrimary }]}>
+          <Text
+            style={[styles.price, { color: colors.textPrimary }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            maxFontSizeMultiplier={1.15}
+          >
             ₹{price}
           </Text>
           {originalPrice > price && (
-            <Text style={[styles.originalPrice, { color: colors.textTertiary }]}>
+            <Text
+              style={[styles.originalPrice, { color: colors.textTertiary }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.15}
+            >
               ₹{originalPrice}
             </Text>
           )}
@@ -387,6 +372,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
+    height: 280,
     borderWidth: 1,
     marginVertical: 4,
     position: 'relative',
@@ -464,6 +450,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    height: 20,
     marginBottom: 4,
   },
   timerBadge: {
@@ -493,19 +480,26 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     lineHeight: 17,
+    height: 34,
     marginBottom: 2,
   },
   unit: {
     fontSize: 11.5,
     fontWeight: '600',
-    marginBottom: 3,
+    lineHeight: 15,
+    height: 15,
+    marginBottom: 4,
+  },
+  categorySlot: {
+    height: 18,
+    justifyContent: 'center',
+    marginBottom: 6,
   },
   categoryPill: {
     alignSelf: 'flex-start',
     paddingHorizontal: 5,
     paddingVertical: 1.5,
     borderRadius: 3,
-    marginBottom: 4,
     maxWidth: '100%',
   },
   categoryText: {
@@ -519,12 +513,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 'auto',
-    paddingTop: 3,
+    paddingTop: 4,
+    minHeight: 34,
   },
   priceContainer: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 4,
+    marginRight: 6,
   },
   price: {
     fontSize: 15.5,
@@ -535,8 +532,9 @@ const styles = StyleSheet.create({
     textDecorationLine: 'line-through',
   },
   addButton: {
-    paddingHorizontal: 14,
-    paddingVertical: 5,
+    height: 30,
+    minWidth: 64,
+    paddingHorizontal: 12,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -546,10 +544,12 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   stepperContainer: {
+    height: 30,
+    minWidth: 64,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 3,
-    paddingVertical: 2,
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
   },
   stepperBtn: {
     paddingHorizontal: 5,

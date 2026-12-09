@@ -208,14 +208,15 @@ export const mapOdooSaleOrderToOrder = (
         }
       }
 
-      // Layer 3: web URL fallback — use the same URL pattern that works throughout the app:
-      //          product.template/{tmplId}/image_512  (most reliable — template always has image)
-      //          product.product/{prodId}/image_512   (variant fallback if tmplId not available)
-      //
-      //  NOTE: image_256 does NOT exist on this Odoo instance — use image_512 everywhere.
+      // Layer 3: web URL fallback — prefer product.product/{prodId}/image_512
+      // because Odoo serves real DB images on product.product even when website_published is false,
+      // whereas product.template returns a 6KB placeholder PNG for unpublished templates.
       const _baseUrl = (API_SETTINGS?.baseUrl || 'https://lbfreshbasket.com').replace(/\/+$/, '');
 
-      // Prefer product.template URL (same as productMapper and ProductCard)
+      if (!imageUrl && prodId && !String(prodId).startsWith('line_') && !isNaN(Number(prodId))) {
+        imageUrl = `${_baseUrl}/web/image/product.product/${prodId}/image_512`;
+      }
+
       if (!imageUrl && line.product_tmpl_id) {
         const tmplId = Array.isArray(line.product_tmpl_id)
           ? line.product_tmpl_id[0]
@@ -223,11 +224,6 @@ export const mapOdooSaleOrderToOrder = (
         if (tmplId && !isNaN(Number(tmplId))) {
           imageUrl = `${_baseUrl}/web/image/product.template/${tmplId}/image_512`;
         }
-      }
-
-      // product.product fallback (variant-level) if template ID is not available
-      if (!imageUrl && prodId && !String(prodId).startsWith('line_') && !isNaN(Number(prodId))) {
-        imageUrl = `${_baseUrl}/web/image/product.product/${prodId}/image_512`;
       }
 
       // Compute per-item discount percentage for display

@@ -157,7 +157,10 @@ export const DEFAULT_ACTIVE_CATEGORIES: any[] = [
   { id: 34, name: 'Water & Soft Drinks', complete_name: 'Water & Soft Drinks', product_count: 40 },
 ].map(c => ({
   ...c,
-  imageUrl: `${API_SETTINGS.baseUrl}/web/image/product.category/${c.id}/image_1920?width=256&height=256`,
+  imageUrl:
+    c.id === 26 || c.id === 14
+      ? undefined
+      : `${API_SETTINGS.baseUrl}/web/image/product.category/${c.id}/image_1920?width=512&height=512`,
 }));
 
 export interface CategoryQueryOptions {
@@ -185,16 +188,28 @@ export const getProductCategoriesData = async (
   ];
 
   try {
-    const responseData = await callOdooRpc(
-      'product.category',
-      'search_read',
-      [[]],
-      {
-        fields,
-        order: 'name asc', // Sort alphabetically
-        ...(options?.limit ? { limit: options.limit } : {}),
-      },
-    );
+    const [responseData, imgIdsRes] = await Promise.all([
+      callOdooRpc(
+        'product.category',
+        'search_read',
+        [[]],
+        {
+          fields,
+          order: 'name asc', // Sort alphabetically
+          ...(options?.limit ? { limit: options.limit } : {}),
+        },
+      ),
+      callOdooRpc(
+        'product.category',
+        'search_read',
+        [[['image_1920', '!=', false]]],
+        { fields: ['id'] },
+      ).catch(() => null),
+    ]);
+
+    const categoryIdsWithImage: Set<number> | null = Array.isArray(imgIdsRes?.result)
+      ? new Set(imgIdsRes.result.map((c: any) => Number(c.id)))
+      : null;
 
     if (Array.isArray(responseData?.result) && responseData.result.length > 0) {
       // ── Step 1: Filter internal / empty categories ────────────────────────────
@@ -238,19 +253,25 @@ export const getProductCategoriesData = async (
 
       const baseUrl = API_SETTINGS.baseUrl;
       const formattedResult = filtered.map((cat: any) => {
+        const inlineImg = cat.image_1920 ? formatOdooImage(cat.image_1920) : undefined;
+        const hasDbImage =
+          Boolean(inlineImg) ||
+          categoryIdsWithImage === null ||
+          categoryIdsWithImage.has(Number(cat.id));
         const uniqueParam = cat.write_date ? `&unique=${encodeURIComponent(cat.write_date)}` : '';
-        const webImageUrl = cat.id
-          ? `${baseUrl}/web/image/product.category/${cat.id}/image_1920?width=256&height=256${uniqueParam}`
-          : undefined;
+        const webImageUrl =
+          cat.id && hasDbImage
+            ? `${baseUrl}/web/image/product.category/${cat.id}/image_1920?width=512&height=512${uniqueParam}`
+            : undefined;
 
         return {
           ...cat,
-          imageUrl: (cat.image_1920 ? formatOdooImage(cat.image_1920) : undefined) || webImageUrl,
+          imageUrl: inlineImg || webImageUrl,
         };
       });
 
       // Cache lightweight categories for instant offline / fallback access
-      storage.setJson(CATEGORIES_STORAGE_KEY, formattedResult).catch(() => {});
+      storage.setJson(CATEGORIES_STORAGE_KEY, formattedResult).catch(() => { });
 
       return {
         ...responseData,
@@ -267,7 +288,7 @@ export const getProductCategoriesData = async (
     if (Array.isArray(cached) && cached.length > 0) {
       return { result: cached };
     }
-  } catch (_) {}
+  } catch (_) { }
 
   // Fallback 2: Default pre-seeded categories (guarantees category section NEVER disappears on ANY device)
   return { result: DEFAULT_ACTIVE_CATEGORIES };
@@ -543,8 +564,8 @@ export const getPopularProducts = async (): Promise<any> => {
     const products = Array.isArray(rawResult)
       ? rawResult
       : Array.isArray(rawResult?.products)
-      ? rawResult.products
-      : [];
+        ? rawResult.products
+        : [];
 
     if (products.length > 0) {
       const missingVariantIds = products
@@ -696,6 +717,8 @@ export const getDeliveryTimeProducts = async (limit = 50): Promise<any> => {
         'description_sale',
         'description',
         'product_tag_ids',
+        'product_variant_id',
+        'product_variant_ids',
         'lb_rating_avg',
         'lb_review_count',
       ],
@@ -736,6 +759,7 @@ export const getProductAvailability = async (limit = 20): Promise<any> => {
         'description_sale',
         'description',
         'product_tag_ids',
+        'product_tmpl_id',
         'lb_rating_avg',
         'lb_review_count',
       ],
@@ -926,4 +950,4 @@ export const selectAndVerifyDeliveryAddress = async (
     order_id: Number(orderId),
     address_id: Number(addressId),
   });
-};
+};

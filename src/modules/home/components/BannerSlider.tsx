@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dimensions,
-  Image,
   NativeScrollEvent,
   NativeSyntheticEvent,
   ScrollView,
@@ -11,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { SmartImage } from '../../../components';
 import { useTheme } from '../../../theme';
 import { formatOdooImage } from '../services/HomeActions';
 
@@ -228,10 +228,27 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
               {/* 1. Uncropped High-Fidelity Image Banner */}
               {banner.hasImage && banner.imageUrl ? (
                 <View style={styles.imageContainer}>
-                  <Image
-                    source={{ uri: banner.imageUrl }}
+                  <SmartImage
+                    uri={banner.imageUrl}
                     style={styles.bannerImage}
+                    containerStyle={styles.bannerImage}
                     resizeMode="contain"
+                    fallbackComponent={
+                      <View style={[styles.themedCard, { backgroundColor: banner.palette.bgStart }]}>
+                        <View style={styles.themedTopRow}>
+                          <View style={[styles.typeBadge, { backgroundColor: banner.palette.badgeBg }]}>
+                            <Text style={[styles.typeBadgeText, { color: banner.palette.badgeColor }]}>
+                              {banner.typeLabel}
+                            </Text>
+                          </View>
+                        </View>
+                        <View style={styles.themedCenterBox}>
+                          <Text style={styles.themedTitle} numberOfLines={2}>
+                            {banner.name || 'Special Promotional Offer'}
+                          </Text>
+                        </View>
+                      </View>
+                    }
                   />
 
                   {/* Frosted Metadata Pill Overlay (If active dates exist) */}

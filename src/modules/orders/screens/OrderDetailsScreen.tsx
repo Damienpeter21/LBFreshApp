@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -16,12 +15,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { AppHeader, Skeleton, useStatusModal } from '../../../components';
+import { AppHeader, Skeleton, SmartImage, useStatusModal } from '../../../components';
 import { useTheme } from '../../../theme';
 import { Order } from '../types';
 import { OrderService } from '../services/orderService';
 import { useOrders } from '../hooks/useOrders';
 import { mapOdooSaleOrderToOrder, mapOdooStateToOrderStatus } from '../utils/orderMapper';
+import { resolveProductImageUrls } from '../../products/utils/productMapper';
 
 const CANCELLATION_REASONS = [
   'Ordered items by mistake',
@@ -48,8 +48,8 @@ interface OrderItemRowProps {
   borderRadius: any;
 }
 
-const OrderItemRow: React.FC<OrderItemRowProps> = ({ item, index, isLast, colors, borderRadius }) => {
-  const [imgError, setImgError] = useState(false);
+const OrderItemRow: React.FC<OrderItemRowProps> = ({ item, isLast, colors, borderRadius }) => {
+  const { primary, fallback } = resolveProductImageUrls(item.product);
 
   return (
     <View
@@ -62,26 +62,26 @@ const OrderItemRow: React.FC<OrderItemRowProps> = ({ item, index, isLast, colors
       ]}
     >
       {/* Product Image Thumbnail with graceful error fallback */}
-      {item.product.imageUrl && !imgError ? (
-        <Image
-          source={{ uri: item.product.imageUrl }}
-          style={[
-            itemRowStyles.productImage,
-            { backgroundColor: colors.surfaceVariant, borderRadius: borderRadius.md },
-          ]}
-          resizeMode="cover"
-          onError={() => setImgError(true)}
-        />
-      ) : (
-        <View
-          style={[
-            itemRowStyles.productImagePlaceholder,
-            { backgroundColor: colors.surfaceVariant, borderRadius: borderRadius.md },
-          ]}
-        >
-          <Ionicons name="basket-outline" size={22} color={colors.primary} />
-        </View>
-      )}
+      <SmartImage
+        uri={primary}
+        fallbackUri={fallback}
+        style={[
+          itemRowStyles.productImage,
+          { backgroundColor: colors.surfaceVariant, borderRadius: borderRadius.md },
+        ]}
+        containerStyle={itemRowStyles.productImage}
+        resizeMode="cover"
+        fallbackComponent={
+          <View
+            style={[
+              itemRowStyles.productImagePlaceholder,
+              { backgroundColor: colors.surfaceVariant, borderRadius: borderRadius.md },
+            ]}
+          >
+            <Ionicons name="basket-outline" size={22} color={colors.primary} />
+          </View>
+        }
+      />
 
       {/* Product Name & Unit Details */}
       <View style={itemRowStyles.itemDetails}>

@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -8,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { SmartImage } from '../../../components';
 import { useTheme } from '../../../theme';
 import { Category } from '../../products/types/product';
 import { formatOdooImage } from '../services/HomeActions';
@@ -37,7 +37,6 @@ const CategoryTile: React.FC<CategoryTileProps> = ({
   onPress,
 }) => {
   const { colors, isDark } = useTheme();
-  const [imageError, setImageError] = useState(false);
 
   return (
     <TouchableOpacity
@@ -45,7 +44,7 @@ const CategoryTile: React.FC<CategoryTileProps> = ({
       activeOpacity={0.75}
       style={styles.categoryItem}
     >
-      {/* Premium Squircle Image Tile */}
+      {/* Prominent Squircle Image Tile */}
       <View
         style={[
           styles.imagePod,
@@ -62,32 +61,31 @@ const CategoryTile: React.FC<CategoryTileProps> = ({
           },
         ]}
       >
-        {category.imageUrl && !imageError ? (
-          <Image
-            source={{ uri: category.imageUrl }}
-            style={styles.categoryImage}
-            resizeMode="contain"
-            onError={() => setImageError(true)}
-          />
-        ) : (
-          <View
-            style={[
-              styles.initialsPod,
-              {
-                backgroundColor: isDark
-                  ? `${colors.primary}20`
-                  : `${colors.primary}10`,
-              },
-            ]}
-          >
-            <Text style={[styles.initialsText, { color: colors.primary }]}>
-              {category.initials}
-            </Text>
-          </View>
-        )}
+        <SmartImage
+          uri={category.imageUrl}
+          style={styles.categoryImage}
+          containerStyle={styles.categoryImage}
+          resizeMode="contain"
+          fallbackComponent={
+            <View
+              style={[
+                styles.initialsPod,
+                {
+                  backgroundColor: isDark
+                    ? `${colors.primary}20`
+                    : `${colors.primary}10`,
+                },
+              ]}
+            >
+              <Text style={[styles.initialsText, { color: colors.primary }]}>
+                {category.initials}
+              </Text>
+            </View>
+          }
+        />
       </View>
 
-      {/* Category Name Label */}
+      {/* Category Name Label (fixed 2-line slot for uniform tile alignment) */}
       <Text
         style={[
           styles.categoryNameText,
@@ -97,6 +95,8 @@ const CategoryTile: React.FC<CategoryTileProps> = ({
           },
         ]}
         numberOfLines={2}
+        ellipsizeMode="tail"
+        maxFontSizeMultiplier={1.15}
       >
         {category.name}
       </Text>
@@ -127,12 +127,16 @@ export const CategoryList: React.FC<CategoryListProps> = ({
       })
       .map(category => {
         const catId = String(category.id);
-        const fallbackWebUrl = catId && catId !== 'all'
-          ? `${API_SETTINGS.baseUrl}/web/image/product.category/${catId}/image_1920?width=256&height=256`
+        const hasExplicitImageKey = 'imageUrl' in (category as any);
+        const rawResolved = formatOdooImage(category.image_1920 || (category as any).imageUrl);
+        const upgradedUrl = rawResolved
+          ? rawResolved.replace('width=256&height=256', 'width=512&height=512')
           : undefined;
-        const imageUri =
-          formatOdooImage(category.image_1920 || (category as any).imageUrl) ||
-          fallbackWebUrl;
+        const fallbackWebUrl =
+          !hasExplicitImageKey && catId && catId !== 'all'
+            ? `${API_SETTINGS.baseUrl}/web/image/product.category/${catId}/image_1920?width=512&height=512`
+            : undefined;
+        const imageUri = upgradedUrl || fallbackWebUrl;
 
         return {
           id: catId,
@@ -252,20 +256,21 @@ const styles = StyleSheet.create({
   },
   categoryItem: {
     alignItems: 'center',
-    width: 74,
+    width: 92,
+    height: 130,
   },
   imagePod: {
-    width: 68,
-    height: 68,
-    borderRadius: 20,
+    width: 84,
+    height: 84,
+    borderRadius: 18,
     overflow: 'hidden',
     justifyContent: 'center',
     alignItems: 'center',
     shadowOffset: { width: 0, height: 2 },
     shadowRadius: 5,
     elevation: 2.5,
-    padding: 6,
-    marginBottom: 6,
+    padding: 3,
+    marginBottom: 7,
   },
   categoryImage: {
     width: '100%',
@@ -279,14 +284,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   initialsText: {
-    fontSize: 17,
+    fontSize: 20,
     fontWeight: '900',
     letterSpacing: -0.5,
   },
   categoryNameText: {
-    fontSize: 11.5,
+    fontSize: 12,
     textAlign: 'center',
-    lineHeight: 14.5,
+    lineHeight: 15.5,
+    height: 31,
     marginTop: 1,
   },
 });

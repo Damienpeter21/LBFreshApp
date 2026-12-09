@@ -1,6 +1,132 @@
 import { OdooProductRaw, Product } from '../types/product';
 import { API_SETTINGS } from '../../../app/config/apiSettings';
 
+const normalizeRawImageField = (val: unknown): string | undefined => {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  if (!trimmed || trimmed === 'false') return undefined;
+  if (
+    trimmed.startsWith('data:image') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://')
+  ) {
+    return trimmed;
+  }
+  return `data:image/jpeg;base64,${trimmed}`;
+};
+
+/**
+ * Resolves primary and fallback image URIs for any Odoo raw item or mapped Product.
+ * Prefers `/web/image/product.product/{variantId}/image_512` over `product.template`
+ * because Odoo returns a 6KB placeholder PNG on `product.template` whenever
+ * `website_published` is false, whereas `product.product` serves the real DB image.
+ */
+export const resolveProductImageUrls = (
+  item: any,
+): { primary?: string; fallback?: string } => {
+  if (!item || typeof item !== 'object') {
+    return {};
+  }
+
+  const baseUrl = (API_SETTINGS.baseUrl || 'https://lbfreshbasket.com').replace(/\/+$/, '');
+
+  const rawVariant = Array.isArray(item.product_variant_id)
+    ? item.product_variant_id[0]
+    : Array.isArray(item.product_variant_ids) && item.product_variant_ids.length > 0
+    ? item.product_variant_ids[0]
+    : item.product_variant_id;
+
+  const explicitTmpl = item.product_tmpl_id
+    ? Array.isArray(item.product_tmpl_id)
+      ? item.product_tmpl_id[0]
+      : item.product_tmpl_id
+    : item.templateId;
+
+  const numericId =
+    item.id !== undefined && item.id !== null && !String(item.id).startsWith('line_') && !isNaN(Number(item.id))
+      ? Number(item.id)
+      : undefined;
+
+  const variantId =
+    rawVariant && !isNaN(Number(rawVariant))
+      ? Number(rawVariant)
+      : explicitTmpl && numericId
+      ? numericId
+      : undefined;
+
+  const tmplId =
+    explicitTmpl && !isNaN(Number(explicitTmpl))
+      ? Number(explicitTmpl)
+      : variantId && numericId && numericId !== variantId
+      ? numericId
+      : !variantId && numericId
+      ? numericId
+      : undefined;
+
+  const inlineImage =
+    normalizeRawImageField(item.image_512) ||
+    normalizeRawImageField(item.image_256) ||
+    normalizeRawImageField(item.image_128) ||
+    normalizeRawImageField(item.image_1920);
+
+  const variantUrl =
+    variantId && variantId > 0
+      ? `${baseUrl}/web/image/product.product/${variantId}/image_512`
+      : undefined;
+  const templateUrl =
+    tmplId && tmplId > 0
+      ? `${baseUrl}/web/image/product.template/${tmplId}/image_512`
+      : undefined;
+
+  // If caller already has a non-template imageUrl (e.g. data URI or product.product URL), keep it
+  const existingUrl = normalizeRawImageField(item.imageUrl);
+  if (existingUrl) {
+    if (existingUrl.includes('/web/image/product.template/') && variantUrl) {
+      return {
+        primary: variantUrl,
+        fallback: existingUrl !== variantUrl ? existingUrl : templateUrl,
+      };
+    }
+    const fallback =
+      existingUrl !== variantUrl && variantUrl
+        ? variantUrl
+        : existingUrl !== templateUrl
+        ? templateUrl
+        : undefined;
+    return { primary: existingUrl, fallback };
+  }
+
+  if (inlineImage) {
+    return {
+      primary: inlineImage,
+      fallback: variantUrl || templateUrl,
+    };
+  }
+
+  if (variantUrl) {
+    return {
+      primary: variantUrl,
+      fallback: templateUrl && templateUrl !== variantUrl ? templateUrl : undefined,
+    };
+  }
+
+  if (templateUrl) {
+    return {
+      primary: templateUrl,
+      fallback: numericId ? `${baseUrl}/web/image/product.product/${numericId}/image_512` : undefined,
+    };
+  }
+
+  if (numericId && numericId > 0) {
+    return {
+      primary: `${baseUrl}/web/image/product.product/${numericId}/image_512`,
+      fallback: `${baseUrl}/web/image/product.template/${numericId}/image_512`,
+    };
+  }
+
+  return {};
+};
+
 /**
  * Maps an Odoo JSON-RPC product item (e.g. from deal_of_the_day, category products)
  * to the mobile app's standard Product model.
@@ -117,40 +243,14 @@ export const mapOdooProductToProduct = (item: any): Product => {
       ? item.description.trim()
       : '';
 
-  // Image URL from Odoo backend (supports base64, template URLs, and variant fallback)
-  const baseUrl = (API_SETTINGS.baseUrl || 'https://lbfreshbasket.com').replace(/\/+$/, '');
-  let imageUrl = item.imageUrl;
-
-  if (!imageUrl && typeof item.image_512 === 'string' && item.image_512.trim()) {
-    imageUrl = item.image_512.startsWith('data:image') || item.image_512.startsWith('http')
-      ? item.image_512.trim()
-      : `data:image/jpeg;base64,${item.image_512.trim()}`;
-  } else if (!imageUrl && typeof item.image_256 === 'string' && item.image_256.trim()) {
-    imageUrl = item.image_256.startsWith('data:image') || item.image_256.startsWith('http')
-      ? item.image_256.trim()
-      : `data:image/jpeg;base64,${item.image_256.trim()}`;
-  } else if (!imageUrl && typeof item.image_128 === 'string' && item.image_128.trim()) {
-    imageUrl = item.image_128.startsWith('data:image') || item.image_128.startsWith('http')
-      ? item.image_128.trim()
-      : `data:image/jpeg;base64,${item.image_128.trim()}`;
-  } else if (!imageUrl && typeof item.image_1920 === 'string' && item.image_1920.trim()) {
-    imageUrl = item.image_1920.startsWith('data:image') || item.image_1920.startsWith('http')
-      ? item.image_1920.trim()
-      : `data:image/jpeg;base64,${item.image_1920.trim()}`;
-  } else if (!imageUrl && item.product_tmpl_id) {
-    const tmplId = Array.isArray(item.product_tmpl_id) ? item.product_tmpl_id[0] : item.product_tmpl_id;
-    if (tmplId) {
-      imageUrl = `${baseUrl}/web/image/product.template/${tmplId}/image_512`;
-    }
-  }
-
-  if (!imageUrl && tmplId) {
-    imageUrl = `${baseUrl}/web/image/product.template/${tmplId}/image_512`;
-  } else if (!imageUrl && variantId) {
-    imageUrl = `${baseUrl}/web/image/product.product/${variantId}/image_512`;
-  } else if (!imageUrl && item.id) {
-    imageUrl = `${baseUrl}/web/image/product.template/${item.id}/image_512`;
-  }
+  // Image URL from Odoo backend (prefers product.product variant route, falls back to template)
+  const { primary: imageUrl } = resolveProductImageUrls({
+    ...item,
+    id,
+    templateId: tmplId ? Number(tmplId) : undefined,
+    product_variant_id: variantId ? Number(variantId) : undefined,
+    product_tmpl_id: tmplId ? Number(tmplId) : undefined,
+  });
 
   return {
     ...item,

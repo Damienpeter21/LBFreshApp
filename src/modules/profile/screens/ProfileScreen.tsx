@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
-  ActivityIndicator,
   Image,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Switch,
@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import DeviceInfo from 'react-native-device-info';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { AppHeader, Skeleton, useStatusModal } from '../../../components';
@@ -33,6 +34,111 @@ interface ProfileScreenProps {
   onNavigateToHelpAndLegal?: (initialTab?: 'support' | 'terms' | 'privacy') => void;
 }
 
+interface AccountMenuRowProps {
+  icon: string;
+  iconColor: string;
+  iconBgColor: string;
+  title: string;
+  subtitle: string;
+  badgeCount?: number;
+  badgeColor?: string;
+  onPress?: () => void;
+  rightElement?: React.ReactNode;
+  isLast?: boolean;
+  dividerColor: string;
+  titleColor: string;
+  subtitleColor: string;
+  badgeBgColor: string;
+  chevronColor: string;
+  iconContainerRadius: number;
+}
+
+const AccountMenuRow: React.FC<AccountMenuRowProps> = ({
+  icon,
+  iconColor,
+  iconBgColor,
+  title,
+  subtitle,
+  badgeCount,
+  badgeColor,
+  onPress,
+  rightElement,
+  isLast = false,
+  dividerColor,
+  titleColor,
+  subtitleColor,
+  badgeBgColor,
+  chevronColor,
+  iconContainerRadius,
+}) => {
+  const rowContent = (
+    <>
+      <View style={styles.menuLeft}>
+        <View
+          style={[
+            styles.iconBox,
+            {
+              backgroundColor: iconBgColor,
+              borderRadius: iconContainerRadius,
+            },
+          ]}
+        >
+          <Ionicons name={icon} size={19} color={iconColor} />
+        </View>
+        <View style={styles.menuTextContainer}>
+          <Text style={[styles.menuTitle, { color: titleColor }]} numberOfLines={1}>
+            {title}
+          </Text>
+          <Text style={[styles.menuSub, { color: subtitleColor }]} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        </View>
+      </View>
+
+      {rightElement ?? (
+        <View style={styles.menuRight}>
+          {typeof badgeCount === 'number' && (
+            <View style={[styles.countBadge, { backgroundColor: badgeBgColor }]}>
+              <Text style={[styles.countBadgeText, { color: badgeColor || iconColor }]}>
+                {badgeCount}
+              </Text>
+            </View>
+          )}
+          <Ionicons name="chevron-forward" size={17} color={chevronColor} />
+        </View>
+      )}
+    </>
+  );
+
+  const rowStyle = [
+    styles.menuItem,
+    !isLast && [styles.menuItemDivider, { borderBottomColor: dividerColor }],
+  ];
+
+  if (!onPress) {
+    return <View style={rowStyle}>{rowContent}</View>;
+  }
+
+  return (
+    <TouchableOpacity
+      style={rowStyle}
+      onPress={onPress}
+      activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${subtitle}`}
+    >
+      {rowContent}
+    </TouchableOpacity>
+  );
+};
+
+function getInitials(name?: string): string {
+  if (!name?.trim()) return '';
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+  return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
+}
+
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onBack,
   onNavigateToLogin,
@@ -52,6 +158,47 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const { orders, refreshOrders, loading: ordersLoading } = useOrders();
   const { showStatusModal } = useStatusModal();
 
+  const [refreshing, setRefreshing] = useState(false);
+  const updateUserRef = useRef(updateUser);
+  updateUserRef.current = updateUser;
+
+  const appVersionLabel = useMemo(() => {
+    try {
+      const version = DeviceInfo.getVersion() || '1.0.0';
+      const build = DeviceInfo.getBuildNumber();
+      return build ? `Version ${version} (Build ${build})` : `Version ${version}`;
+    } catch {
+      return 'Version 1.0.0';
+    }
+  }, []);
+
+  const syncUserProfile = useCallback(async () => {
+    if (!isAuthenticated || !user?.id) return;
+    try {
+      const res = await CustomerService.getUserProfile(user.id);
+      const profile = Array.isArray(res?.result)
+        ? res.result[0]
+        : Array.isArray(res)
+        ? res[0]
+        : res?.result;
+
+      if (profile) {
+        const pId = Array.isArray(profile.partner_id)
+          ? profile.partner_id[0]
+          : profile.partner_id || undefined;
+
+        updateUserRef.current({
+          ...(profile.name ? { name: profile.name } : {}),
+          ...(profile.phone ? { phone: String(profile.phone) } : {}),
+          ...(profile.email ? { email: profile.email } : {}),
+          ...(pId ? { partnerId: pId } : {}),
+        });
+      }
+    } catch (err) {
+      console.warn('Profile live sync warning:', err);
+    }
+  }, [isAuthenticated, user?.id]);
+
   // Refresh live order count and saved addresses whenever screen gains focus
   useFocusEffect(
     useCallback(() => {
@@ -62,40 +209,33 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }, [isAuthenticated, user?.partnerId, user?.id, refreshOrders, refreshAddresses])
   );
 
-  // Synchronize live user profile from Odoo on mount
+  // Synchronize live user profile from Odoo on mount / user switch
   useEffect(() => {
-    let isMounted = true;
-    if (!isAuthenticated || !user?.id) return;
+    syncUserProfile();
+  }, [syncUserProfile]);
 
-    CustomerService.getUserProfile(user.id)
-      .then(res => {
-        const profile = Array.isArray(res?.result)
-          ? res.result[0]
-          : Array.isArray(res)
-          ? res[0]
-          : res?.result;
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      if (isAuthenticated) {
+        await Promise.allSettled([
+          syncUserProfile(),
+          refreshOrders(),
+          refreshAddresses(),
+        ]);
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  }, [isAuthenticated, syncUserProfile, refreshOrders, refreshAddresses]);
 
-        if (isMounted && profile) {
-          const pId = Array.isArray(profile.partner_id)
-            ? profile.partner_id[0]
-            : profile.partner_id || undefined;
-
-          updateUser({
-            ...(profile.name ? { name: profile.name } : {}),
-            ...(profile.phone ? { phone: String(profile.phone) } : {}),
-            ...(profile.email ? { email: profile.email } : {}),
-            ...(pId ? { partnerId: pId } : {}),
-          });
-        }
-      })
-      .catch(err => {
-        console.warn('Profile live sync warning:', err);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [isAuthenticated, user?.id]);
+  const navigateAuthenticated = (action: () => void) => {
+    if (isAuthenticated) {
+      action();
+    } else {
+      onNavigateToLogin();
+    }
+  };
 
   const handleLogout = () => {
     showStatusModal({
@@ -118,6 +258,51 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     });
   };
 
+  const addressSubtitle = useMemo(() => {
+    if (!isAuthenticated) return 'Sign in to view saved delivery addresses';
+    if (addresses.length === 0) return 'No saved address • Tap to add one';
+    const def = addresses.find(a => a.isDefault) || addresses[0];
+    const summary = def
+      ? [def.flatNo, def.streetArea, def.city].filter(Boolean).join(', ')
+      : location.shortAddress;
+    return `${addresses.length} saved • ${summary}`;
+  }, [isAuthenticated, addresses, location.shortAddress]);
+
+  const statCards = [
+    {
+      key: 'orders',
+      label: 'Orders',
+      icon: 'bag-handle',
+      iconColor: colors.primary,
+      iconBg: colors.surfaceVariant,
+      value: isAuthenticated ? orders.length : 0,
+      loading: isAuthenticated && ordersLoading && orders.length === 0,
+      onPress: () => navigateAuthenticated(onNavigateToOrders),
+    },
+    {
+      key: 'wishlist',
+      label: 'Wishlist',
+      icon: 'heart',
+      iconColor: colors.error,
+      iconBg: colors.errorContainer,
+      value: isAuthenticated ? wishlistCount : 0,
+      loading: false,
+      onPress: () => navigateAuthenticated(onNavigateToWishlist),
+    },
+    {
+      key: 'addresses',
+      label: 'Addresses',
+      icon: 'location',
+      iconColor: colors.primary,
+      iconBg: colors.surfaceVariant,
+      value: isAuthenticated ? addresses.length : 0,
+      loading: false,
+      onPress: () => navigateAuthenticated(onNavigateToSavedAddresses),
+    },
+  ];
+
+  const userInitials = getInitials(user?.name);
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <AppHeader title="My Account" onBack={onBack} />
@@ -125,11 +310,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          {
-            paddingBottom: Math.max(insets.bottom + 30, 40),
-          },
+          { paddingBottom: Math.max(insets.bottom + 32, 40) },
         ]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         {/* Profile Hero Card */}
         <View
@@ -142,166 +333,169 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             },
           ]}
         >
-          <View style={styles.heroTopRow}>
-            <View
+          {isAuthenticated ? (
+            <View style={styles.heroTopRow}>
+              <View style={[styles.avatarHalo, { borderColor: colors.surfaceVariant }]}>
+                <View style={[styles.avatarCircle, { backgroundColor: colors.primary }]}>
+                  {userInitials ? (
+                    <Text style={[styles.avatarInitial, { color: colors.onPrimary }]}>
+                      {userInitials}
+                    </Text>
+                  ) : (
+                    <Ionicons name="person" size={26} color={colors.onPrimary} />
+                  )}
+                </View>
+              </View>
+
+              <View style={styles.heroTextContainer}>
+                <View style={styles.heroNameRow}>
+                  <Text style={[styles.userName, { color: colors.textPrimary }]} numberOfLines={1}>
+                    {user?.name || 'LBFresh Customer'}
+                  </Text>
+                  {onNavigateToEditProfile && (
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      onPress={onNavigateToEditProfile}
+                      accessibilityRole="button"
+                      accessibilityLabel="Edit profile"
+                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                      style={[
+                        styles.editBadgeBtn,
+                        {
+                          backgroundColor: colors.surfaceVariant,
+                          borderColor: colors.border,
+                          borderRadius: borderRadius.full,
+                        },
+                      ]}
+                    >
+                      <Ionicons name="create-outline" size={13} color={colors.primary} style={styles.inlineIcon} />
+                      <Text style={[styles.editBadgeText, { color: colors.primary }]}>Edit</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                {!!user?.email && (
+                  <View style={styles.metaRow}>
+                    <Ionicons name="mail-outline" size={13} color={colors.textSecondary} style={styles.inlineIcon} />
+                    <Text style={[styles.userMetaText, { color: colors.textSecondary }]} numberOfLines={1}>
+                      {user.email}
+                    </Text>
+                  </View>
+                )}
+
+                {!!user?.phone && (
+                  <View style={styles.metaRow}>
+                    <Ionicons name="call-outline" size={13} color={colors.textSecondary} style={styles.inlineIcon} />
+                    <Text style={[styles.userMetaText, { color: colors.textSecondary }]} numberOfLines={1}>
+                      {user.phone}
+                    </Text>
+                  </View>
+                )}
+
+                <View
+                  style={[
+                    styles.clubBadge,
+                    {
+                      backgroundColor: colors.surfaceVariant,
+                      borderColor: colors.secondary,
+                    },
+                  ]}
+                >
+                  <Ionicons name="shield-checkmark" size={12} color={colors.primary} style={styles.inlineIcon} />
+                  <Text style={[styles.clubBadgeText, { color: colors.primary }]}>
+                    Verified LBFresh Member
+                  </Text>
+                </View>
+              </View>
+            </View>
+          ) : (
+            <View>
+              <View style={styles.heroTopRow}>
+                <View style={[styles.avatarHalo, { borderColor: colors.border }]}>
+                  <View style={[styles.avatarCircle, { backgroundColor: colors.surfaceVariant }]}>
+                    <Ionicons name="person-outline" size={26} color={colors.primary} />
+                  </View>
+                </View>
+
+                <View style={styles.heroTextContainer}>
+                  <Text style={[styles.userName, { color: colors.textPrimary }]}>
+                    Welcome to LBFresh
+                  </Text>
+                  <Text style={[styles.guestSubtitle, { color: colors.textSecondary }]}>
+                    Sign in to track live deliveries, save addresses, manage wishlist & get alerts
+                  </Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={onNavigateToLogin}
+                accessibilityRole="button"
+                accessibilityLabel="Sign in or create an account"
+                style={[
+                  styles.signInPrimaryBtn,
+                  {
+                    backgroundColor: colors.primary,
+                    borderRadius: borderRadius.lg,
+                  },
+                ]}
+              >
+                <Text style={[styles.signInPrimaryBtnText, { color: colors.onPrimary }]}>
+                  Sign In or Create Account
+                </Text>
+                <Ionicons name="arrow-forward" size={17} color={colors.onPrimary} />
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+
+        {/* 3-Tile Bento Quick Actions (Orders, Wishlist, Addresses) */}
+        <View style={styles.statsRow}>
+          {statCards.map(stat => (
+            <TouchableOpacity
+              key={stat.key}
               style={[
-                styles.avatarCircle,
+                styles.statCard,
                 {
-                  backgroundColor: colors.primary,
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                  borderRadius: borderRadius.xl,
                 },
               ]}
+              onPress={stat.onPress}
+              activeOpacity={0.78}
+              accessibilityRole="button"
+              accessibilityLabel={`${stat.label}, ${stat.value}`}
             >
-              {isAuthenticated && user?.name ? (
-                <Text style={[styles.avatarInitial, { color: colors.onPrimary }]}>
-                  {user.name.charAt(0).toUpperCase()}
-                </Text>
-              ) : (
-                <Ionicons name="person" size={26} color={colors.onPrimary} />
-              )}
-            </View>
-
-            <View style={styles.heroTextContainer}>
-              {isAuthenticated ? (
-                <>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <Text style={[styles.userName, { color: colors.textPrimary, flex: 1 }]} numberOfLines={1}>
-                      {user?.name}
-                    </Text>
-                    {onNavigateToEditProfile && (
-                      <TouchableOpacity
-                        activeOpacity={0.7}
-                        onPress={onNavigateToEditProfile}
-                        style={[
-                          styles.editBadgeBtn,
-                          {
-                            backgroundColor: colors.surfaceVariant,
-                            borderColor: colors.border,
-                            borderRadius: borderRadius.sm,
-                          },
-                        ]}
-                      >
-                        <Ionicons name="pencil" size={11} color={colors.primary} style={{ marginRight: 3 }} />
-                        <Text style={[styles.editBadgeText, { color: colors.primary }]}>Edit</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                  <Text style={[styles.userEmail, { color: colors.textSecondary }]}>
-                    {user?.email}
-                  </Text>
-                  <View style={[styles.clubBadge, { backgroundColor: colors.surfaceVariant, borderColor: colors.secondary }]}>
-                    <Ionicons name="sparkles" size={11} color={colors.secondary} style={{ marginRight: 4 }} />
-                    <Text style={[styles.clubBadgeText, { color: colors.primary }]}>
-                      LBFresh Member
-                    </Text>
-                  </View>
-                </>
-              ) : (
-                <>
-                  <Text style={[styles.userName, { color: colors.textPrimary }]}>
-                    Welcome Guest!
-                  </Text>
-                  <Text style={[styles.userEmail, { color: colors.textSecondary }]}>
-                    Sign in to track orders & save delivery addresses
-                  </Text>
-                  <TouchableOpacity
-                    activeOpacity={0.85}
-                    onPress={onNavigateToLogin}
-                    style={[
-                      styles.signInBtn,
-                      {
-                        backgroundColor: colors.primary,
-                        borderRadius: borderRadius.md,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.signInBtnText, { color: colors.onPrimary }]}>
-                      Sign In / Register ›
-                    </Text>
-                  </TouchableOpacity>
-                </>
-              )}
-            </View>
-          </View>
-        </View>
-
-        {/* 3-Card Stats Row (Orders, Wishlist, Addresses) */}
-        <View style={styles.statsRow}>
-          <TouchableOpacity
-            style={[
-              styles.statCard,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-                borderRadius: borderRadius.lg,
-              },
-            ]}
-            onPress={onNavigateToOrders}
-            activeOpacity={0.8}
-          >
-            <View style={[styles.statIconBox, { backgroundColor: colors.surfaceVariant }]}>
-              <Ionicons name="bag-handle" size={18} color={colors.primary} />
-            </View>
-            <View style={styles.statInfo}>
-              {isAuthenticated && ordersLoading && orders.length === 0 ? (
-                <Skeleton width={28} height={18} borderRadius={4} style={{ marginVertical: 3 }} />
+              <View
+                style={[
+                  styles.statIconBox,
+                  {
+                    backgroundColor: stat.iconBg,
+                    borderRadius: borderRadius.md,
+                  },
+                ]}
+              >
+                <Ionicons name={stat.icon} size={19} color={stat.iconColor} />
+              </View>
+              {stat.loading ? (
+                <Skeleton width={32} height={22} borderRadius={6} style={styles.statSkeleton} />
               ) : (
                 <Text style={[styles.statValue, { color: colors.textPrimary }]}>
-                  {isAuthenticated ? orders.length : 0}
+                  {stat.value}
                 </Text>
               )}
-              <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Orders</Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.statCard,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-                borderRadius: borderRadius.lg,
-              },
-            ]}
-            onPress={onNavigateToWishlist}
-            activeOpacity={0.8}
-          >
-            <View style={[styles.statIconBox, { backgroundColor: colors.surfaceVariant }]}>
-              <Ionicons name="heart" size={18} color={colors.error} />
-            </View>
-            <View style={styles.statInfo}>
-              <Text style={[styles.statValue, { color: colors.textPrimary }]}>
-                {wishlistCount}
+              <Text style={[styles.statLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+                {stat.label}
               </Text>
-              <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Wishlist</Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.statCard,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-                borderRadius: borderRadius.lg,
-              },
-            ]}
-            onPress={() => (isAuthenticated ? onNavigateToSavedAddresses() : onNavigateToLogin())}
-            activeOpacity={0.8}
-          >
-            <View style={[styles.statIconBox, { backgroundColor: colors.surfaceVariant }]}>
-              <Ionicons name="location" size={18} color={colors.primary} />
-            </View>
-            <View style={styles.statInfo}>
-              <Text style={[styles.statValue, { color: colors.textPrimary }]}>
-                {isAuthenticated ? addresses.length : 0}
-              </Text>
-              <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Addresses</Text>
-            </View>
-          </TouchableOpacity>
+            </TouchableOpacity>
+          ))}
         </View>
 
-        {/* Section 1: Account Activities */}
-        <Text style={[styles.groupHeader, { color: colors.textSecondary }]}>ACCOUNT & ACTIVITY</Text>
+        {/* Section 1: Account & Activity */}
+        <Text style={[styles.groupHeader, { color: colors.textSecondary }]}>
+          ACCOUNT & ACTIVITY
+        </Text>
         <View
           style={[
             styles.menuGroup,
@@ -312,91 +506,71 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             },
           ]}
         >
-          {/* My Orders */}
-          <TouchableOpacity
-            style={[styles.menuItem, { borderBottomColor: colors.divider }]}
-            onPress={onNavigateToOrders}
-            activeOpacity={0.7}
-          >
-            <View style={styles.menuLeft}>
-              <View style={[styles.iconBox, { backgroundColor: colors.surfaceVariant }]}>
-                <Ionicons name="receipt-outline" size={18} color={colors.primary} />
-              </View>
-              <View>
-                <Text style={[styles.menuTitle, { color: colors.textPrimary }]}>My Orders</Text>
-                <Text style={[styles.menuSub, { color: colors.textSecondary }]}>Track live orders, deliveries & invoices</Text>
-              </View>
-            </View>
-            <View style={styles.menuRight}>
-              <View style={[styles.countBadge, { backgroundColor: colors.surfaceVariant }]}>
-                <Text style={[styles.countBadgeText, { color: colors.primary }]}>
-                  {isAuthenticated ? orders.length : 0}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
-            </View>
-          </TouchableOpacity>
+          <AccountMenuRow
+            icon="receipt-outline"
+            iconColor={colors.primary}
+            iconBgColor={colors.surfaceVariant}
+            title="My Orders"
+            subtitle={
+              !isAuthenticated
+                ? 'Sign in to view your orders'
+                : 'Track live orders, deliveries & invoices'
+            }
+            badgeCount={isAuthenticated ? orders.length : 0}
+            badgeColor={colors.primary}
+            onPress={() => navigateAuthenticated(onNavigateToOrders)}
+            dividerColor={colors.divider}
+            titleColor={colors.textPrimary}
+            subtitleColor={colors.textSecondary}
+            badgeBgColor={colors.surfaceVariant}
+            chevronColor={colors.textTertiary}
+            iconContainerRadius={borderRadius.md}
+          />
 
-          {/* My Wishlist */}
-          <TouchableOpacity
-            style={[styles.menuItem, { borderBottomColor: colors.divider }]}
-            onPress={onNavigateToWishlist}
-            activeOpacity={0.7}
-          >
-            <View style={styles.menuLeft}>
-              <View style={[styles.iconBox, { backgroundColor: colors.surfaceVariant }]}>
-                <Ionicons name="heart-outline" size={18} color={colors.error} />
-              </View>
-              <View>
-                <Text style={[styles.menuTitle, { color: colors.textPrimary }]}>My Wishlist</Text>
-                <Text style={[styles.menuSub, { color: colors.textSecondary }]}>Saved favorite fresh items</Text>
-              </View>
-            </View>
-            <View style={styles.menuRight}>
-              <View style={[styles.countBadge, { backgroundColor: colors.surfaceVariant }]}>
-                <Text style={[styles.countBadgeText, { color: colors.error }]}>{wishlistCount}</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
-            </View>
-          </TouchableOpacity>
+          <AccountMenuRow
+            icon="heart-outline"
+            iconColor={colors.error}
+            iconBgColor={colors.errorContainer}
+            title="My Wishlist"
+            subtitle={
+              !isAuthenticated
+                ? 'Sign in to view your wishlist'
+                : 'Saved favorite fresh items'
+            }
+            badgeCount={isAuthenticated ? wishlistCount : 0}
+            badgeColor={colors.error}
+            onPress={() => navigateAuthenticated(onNavigateToWishlist)}
+            dividerColor={colors.divider}
+            titleColor={colors.textPrimary}
+            subtitleColor={colors.textSecondary}
+            badgeBgColor={colors.errorContainer}
+            chevronColor={colors.textTertiary}
+            iconContainerRadius={borderRadius.md}
+          />
 
-          {/* Delivery Addresses */}
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={() => (isAuthenticated ? onNavigateToSavedAddresses() : onNavigateToLogin())}
-            activeOpacity={0.7}
-          >
-            <View style={styles.menuLeft}>
-              <View style={[styles.iconBox, { backgroundColor: colors.surfaceVariant }]}>
-                <Ionicons name="navigate-outline" size={18} color={colors.primary} />
-              </View>
-              <View style={{ flex: 1, marginRight: 8 }}>
-                <Text style={[styles.menuTitle, { color: colors.textPrimary }]}>Delivery Addresses</Text>
-                <Text style={[styles.menuSub, { color: colors.textSecondary }]} numberOfLines={1}>
-                  {!isAuthenticated
-                    ? 'Sign in to view saved delivery addresses'
-                    : addresses.length > 0
-                    ? `${addresses.length} saved • ${(() => {
-                        const def = addresses.find(a => a.isDefault) || addresses[0];
-                        return def ? [def.flatNo, def.streetArea, def.city].filter(Boolean).join(', ') : location.shortAddress;
-                      })()}`
-                    : 'No saved address • Add new'}
-                </Text>
-              </View>
-            </View>
-            <View style={styles.menuRight}>
-              <View style={[styles.countBadge, { backgroundColor: colors.surfaceVariant }]}>
-                <Text style={[styles.countBadgeText, { color: colors.primary }]}>
-                  {isAuthenticated ? addresses.length : 0}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
-            </View>
-          </TouchableOpacity>
+          <AccountMenuRow
+            icon="navigate-outline"
+            iconColor={colors.primary}
+            iconBgColor={colors.surfaceVariant}
+            title="Delivery Addresses"
+            subtitle={addressSubtitle}
+            badgeCount={isAuthenticated ? addresses.length : 0}
+            badgeColor={colors.primary}
+            onPress={() => navigateAuthenticated(onNavigateToSavedAddresses)}
+            isLast
+            dividerColor={colors.divider}
+            titleColor={colors.textPrimary}
+            subtitleColor={colors.textSecondary}
+            badgeBgColor={colors.surfaceVariant}
+            chevronColor={colors.textTertiary}
+            iconContainerRadius={borderRadius.md}
+          />
         </View>
 
         {/* Section 2: Preferences & Support */}
-        <Text style={[styles.groupHeader, { color: colors.textSecondary }]}>PREFERENCES & SUPPORT</Text>
+        <Text style={[styles.groupHeader, { color: colors.textSecondary }]}>
+          PREFERENCES & SUPPORT
+        </Text>
         <View
           style={[
             styles.menuGroup,
@@ -407,50 +581,58 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             },
           ]}
         >
-          {/* Notifications */}
           {onNavigateToNotifications && (
-            <TouchableOpacity
-              style={[styles.menuItem, { borderBottomColor: colors.divider }]}
-              onPress={onNavigateToNotifications}
-              activeOpacity={0.7}
-            >
-              <View style={styles.menuLeft}>
-                <View style={[styles.iconBox, { backgroundColor: colors.surfaceVariant }]}>
-                  <Ionicons name="notifications-outline" size={18} color={colors.primary} />
-                </View>
-                <View>
-                  <Text style={[styles.menuTitle, { color: colors.textPrimary }]}>Notifications</Text>
-                  <Text style={[styles.menuSub, { color: colors.textSecondary }]}>
-                    Order alerts, delivery updates & offers
-                  </Text>
-                </View>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
-            </TouchableOpacity>
+            <AccountMenuRow
+              icon="notifications-outline"
+              iconColor={colors.info}
+              iconBgColor={colors.infoContainer}
+              title="Notifications"
+              subtitle={
+                !isAuthenticated
+                  ? 'Sign in to view notifications & alerts'
+                  : 'Order alerts, delivery updates & offers'
+              }
+              onPress={() => navigateAuthenticated(onNavigateToNotifications)}
+              dividerColor={colors.divider}
+              titleColor={colors.textPrimary}
+              subtitleColor={colors.textSecondary}
+              badgeBgColor={colors.surfaceVariant}
+              chevronColor={colors.textTertiary}
+              iconContainerRadius={borderRadius.md}
+            />
           )}
 
-          <View style={[styles.menuItem, { borderBottomColor: colors.divider }]}>
-            <View style={styles.menuLeft}>
-              <View style={[styles.iconBox, { backgroundColor: colors.surfaceVariant }]}>
-                <Ionicons name={isDark ? 'moon' : 'sunny'} size={18} color={colors.primary} />
-              </View>
-              <View>
-                <Text style={[styles.menuTitle, { color: colors.textPrimary }]}>Dark Mode</Text>
-                <Text style={[styles.menuSub, { color: colors.textSecondary }]}>
-                  {isDark ? 'Dark theme enabled' : 'Light theme enabled'}
-                </Text>
-              </View>
-            </View>
-            <Switch
-              value={isDark}
-              onValueChange={toggleTheme}
-              trackColor={{ false: colors.border, true: colors.primary }}
-              thumbColor={colors.surface}
-            />
-          </View>
+          <AccountMenuRow
+            icon={isDark ? 'moon' : 'sunny'}
+            iconColor={colors.primary}
+            iconBgColor={colors.surfaceVariant}
+            title="Appearance"
+            subtitle={isDark ? 'Dark mode enabled' : 'Light mode enabled'}
+            dividerColor={colors.divider}
+            titleColor={colors.textPrimary}
+            subtitleColor={colors.textSecondary}
+            badgeBgColor={colors.surfaceVariant}
+            chevronColor={colors.textTertiary}
+            iconContainerRadius={borderRadius.md}
+            rightElement={
+              <Switch
+                value={isDark}
+                onValueChange={toggleTheme}
+                trackColor={{ false: colors.border, true: colors.primary }}
+                thumbColor={colors.surface}
+                accessibilityRole="switch"
+                accessibilityLabel="Toggle dark mode"
+                accessibilityState={{ checked: isDark }}
+              />
+            }
+          />
 
-          <TouchableOpacity
-            style={styles.menuItem}
+          <AccountMenuRow
+            icon="document-text-outline"
+            iconColor={colors.primary}
+            iconBgColor={colors.surfaceVariant}
+            title="Terms & Conditions"
+            subtitle="Official service policies & customer guidelines"
             onPress={() => {
               if (onNavigateToHelpAndLegal) {
                 onNavigateToHelpAndLegal('terms');
@@ -458,19 +640,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 handleFeatureNotice('Terms & Conditions');
               }
             }}
-            activeOpacity={0.7}
-          >
-            <View style={styles.menuLeft}>
-              <View style={[styles.iconBox, { backgroundColor: colors.surfaceVariant }]}>
-                <Ionicons name="document-text-outline" size={18} color={colors.primary} />
-              </View>
-              <View>
-                <Text style={[styles.menuTitle, { color: colors.textPrimary }]}>Terms & Conditions</Text>
-                <Text style={[styles.menuSub, { color: colors.textSecondary }]}>Official service policies & customer guidelines</Text>
-              </View>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
-          </TouchableOpacity>
+            isLast
+            dividerColor={colors.divider}
+            titleColor={colors.textPrimary}
+            subtitleColor={colors.textSecondary}
+            badgeBgColor={colors.surfaceVariant}
+            chevronColor={colors.textTertiary}
+            iconContainerRadius={borderRadius.md}
+          />
         </View>
 
         {/* Log Out Action */}
@@ -478,16 +655,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <TouchableOpacity
             activeOpacity={0.8}
             onPress={handleLogout}
+            accessibilityRole="button"
+            accessibilityLabel="Log out of your account"
             style={[
               styles.logoutButton,
               {
                 borderColor: colors.error,
-                backgroundColor: colors.surface,
-                borderRadius: borderRadius.lg,
+                backgroundColor: colors.card,
+                borderRadius: borderRadius.xl,
               },
             ]}
           >
-            <Ionicons name="log-out-outline" size={20} color={colors.error} style={{ marginRight: 8 }} />
+            <Ionicons name="log-out-outline" size={20} color={colors.error} style={styles.logoutIcon} />
             <Text style={[styles.logoutText, { color: colors.error }]}>Log Out</Text>
           </TouchableOpacity>
         )}
@@ -503,10 +682,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
           <Text style={[styles.footerBrand, { color: colors.primary }]}>LBFresh</Text>
           <Text style={[styles.footerVersion, { color: colors.textTertiary }]}>
-            Version 1.0.0 (Build 42) • Crafted with ❤️ in India
+            {appVersionLabel}
           </Text>
           <Text style={[styles.footerSub, { color: colors.textTertiary }]}>
-            15-Min Fast Grocery & Daily Essentials Delivery
+            Fresh Groceries & Daily Essentials Delivered Fast
           </Text>
         </View>
       </ScrollView>
@@ -520,131 +699,180 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingTop: 14,
   },
   heroCard: {
-    padding: 18,
+    padding: 16,
     borderWidth: 1,
     marginBottom: 14,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 3,
+    shadowRadius: 8,
+    elevation: 2,
   },
   heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  avatarCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+  avatarHalo: {
+    width: 66,
+    height: 66,
+    borderRadius: 33,
+    borderWidth: 2,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 14,
   },
+  avatarCircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   avatarInitial: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: '900',
+    letterSpacing: 0.5,
   },
   heroTextContainer: {
     flex: 1,
   },
+  heroNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 3,
+  },
   userName: {
+    flex: 1,
     fontSize: 18,
-    fontWeight: '900',
+    fontWeight: '800',
     letterSpacing: -0.3,
   },
-  userEmail: {
-    fontSize: 12.5,
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     marginTop: 2,
-    marginBottom: 6,
+  },
+  inlineIcon: {
+    marginRight: 4,
+  },
+  userMetaText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '500',
+  },
+  guestSubtitle: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    marginTop: 4,
   },
   clubBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 14,
     borderWidth: 1,
+    marginTop: 8,
   },
   clubBadgeText: {
     fontSize: 11,
+    fontWeight: '700',
+  },
+  signInPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 46,
+    marginTop: 14,
+  },
+  signInPrimaryBtnText: {
+    fontSize: 14.5,
     fontWeight: '800',
+    letterSpacing: 0.1,
   },
-  signInBtn: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    marginTop: 4,
+  editBadgeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: 1,
+    marginLeft: 8,
   },
-  signInBtnText: {
+  editBadgeText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   statsRow: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 16,
+    gap: 10,
+    marginBottom: 18,
   },
   statCard: {
     flex: 1,
-    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    justifyContent: 'center',
+    paddingVertical: 14,
     paddingHorizontal: 8,
     borderWidth: 1,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
+    shadowOpacity: 0.04,
+    shadowRadius: 5,
     elevation: 2,
   },
   statIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 38,
+    height: 38,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 6,
+    marginBottom: 8,
   },
-  statInfo: {
-    flex: 1,
+  statSkeleton: {
+    marginVertical: 2,
   },
   statValue: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    lineHeight: 22,
   },
   statLabel: {
-    fontSize: 10.5,
+    fontSize: 12,
     fontWeight: '600',
-    marginTop: 1,
+    marginTop: 2,
   },
   groupHeader: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
-    letterSpacing: 0.8,
+    letterSpacing: 0.9,
     marginBottom: 8,
     marginLeft: 4,
   },
   menuGroup: {
     borderWidth: 1,
-    marginBottom: 16,
+    marginBottom: 18,
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
+    shadowOpacity: 0.04,
+    shadowRadius: 5,
     elevation: 2,
   },
   menuItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 13,
+    minHeight: 62,
+    paddingVertical: 12,
     paddingHorizontal: 14,
+  },
+  menuItemDivider: {
     borderBottomWidth: 1,
   },
   menuLeft: {
@@ -652,35 +880,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flex: 1,
   },
+  menuTextContainer: {
+    flex: 1,
+    marginRight: 10,
+  },
   iconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 38,
+    height: 38,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
   },
   menuTitle: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '700',
+    letterSpacing: -0.1,
   },
   menuSub: {
-    fontSize: 11.5,
+    fontSize: 12,
     marginTop: 2,
   },
   menuRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   countBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 10,
+    minWidth: 24,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+    alignItems: 'center',
   },
   countBadgeText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   logoutButton: {
     flexDirection: 'row',
@@ -688,8 +923,11 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 4,
-    marginBottom: 20,
+    marginTop: 2,
+    marginBottom: 22,
+  },
+  logoutIcon: {
+    marginRight: 8,
   },
   logoutText: {
     fontSize: 14.5,
@@ -697,15 +935,15 @@ const styles = StyleSheet.create({
   },
   appFooter: {
     alignItems: 'center',
-    paddingBottom: 16,
+    paddingVertical: 8,
   },
   footerLogoBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 3,
+    padding: 4,
     marginBottom: 6,
   },
   footerLogo: {
@@ -715,29 +953,17 @@ const styles = StyleSheet.create({
   footerBrand: {
     fontSize: 14,
     fontWeight: '900',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   footerVersion: {
-    fontSize: 11,
-    marginTop: 4,
-    textAlign: 'center',
-    paddingHorizontal: 20,
-  },
-  footerSub: {
-    fontSize: 10.5,
+    fontSize: 11.5,
     marginTop: 3,
     textAlign: 'center',
   },
-  editBadgeBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderWidth: 1,
-    marginLeft: 8,
-  },
-  editBadgeText: {
+  footerSub: {
     fontSize: 11,
-    fontWeight: '800',
+    marginTop: 2,
+    textAlign: 'center',
+    paddingHorizontal: 24,
   },
 });

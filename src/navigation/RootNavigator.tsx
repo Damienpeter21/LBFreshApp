@@ -115,10 +115,7 @@ export const RootNavigator: React.FC = () => {
               onBack={() => props.navigation.goBack()}
               onNavigateToCart={() => props.navigation.navigate('Cart')}
               onRequireAuthForCheckout={() =>
-                props.navigation.navigate('Auth', {
-                  screen: 'Login',
-                  params: { redirectTo: 'Cart' },
-                })
+                props.navigation.navigate('Auth', { screen: 'Login' })
               }
             />
           )}
@@ -247,6 +244,9 @@ export const RootNavigator: React.FC = () => {
               }
               onNavigateToShop={() => props.navigation.navigate('Home')}
               onNavigateToCart={() => props.navigation.navigate('Cart')}
+              onRequireAuth={() =>
+                props.navigation.navigate('Auth', { screen: 'Login' })
+              }
             />
           )}
         </RootStack.Screen>

@@ -189,70 +189,88 @@ export const searchProducts = async (query: string, limit = 20): Promise<any> =>
  * Read specific product details with ratings
  * Postman: "Over Product All Rationgs" (Product item 9)
  */
-export const getProductDetails = async (productId: number | string): Promise<any> => {
+export const getProductDetails = async (
+  productId: number | string,
+  templateId?: number | string,
+): Promise<any> => {
+  const tmplFields = [
+    'id',
+    'name',
+    'list_price',
+    'mrp_price',
+    'discount_percentage',
+    'discounted_price',
+    'categ_id',
+    'qty_available',
+    'uom_id',
+    'uom_name',
+    'delivery_time_days',
+    'description_sale',
+    'description',
+    'product_tag_ids',
+    'product_variant_id',
+    'product_variant_ids',
+    'lb_rating_avg',
+    'lb_review_count',
+    'image_512',
+    'image_1920',
+  ];
+
+  const variantFields = [
+    'id',
+    'name',
+    'list_price',
+    'mrp_price',
+    'discount_percentage',
+    'discounted_price',
+    'categ_id',
+    'qty_available',
+    'uom_id',
+    'uom_name',
+    'delivery_time_days',
+    'description_sale',
+    'description',
+    'product_tag_ids',
+    'product_tmpl_id',
+    'lb_rating_avg',
+    'lb_review_count',
+    'image_512',
+    'image_1920',
+  ];
+
+  // When templateId is explicitly known, read product.template directly
+  if (templateId && !isNaN(Number(templateId))) {
+    try {
+      const res = await callOdooRpc(
+        'product.template',
+        'read',
+        [[Number(templateId)]],
+        { fields: tmplFields },
+      );
+      if (Array.isArray(res?.result) && res.result.length > 0) {
+        return res;
+      }
+    } catch {}
+  }
+
+  // Otherwise try product.product first (since mapped Product.id is variantId), then product.template
   try {
-    const res = await callOdooRpc(
-      'product.template',
+    const varRes = await callOdooRpc(
+      'product.product',
       'read',
       [[Number(productId)]],
-      {
-        fields: [
-          'id',
-          'name',
-          'list_price',
-          'mrp_price',
-          'discount_percentage',
-          'discounted_price',
-          'categ_id',
-          'qty_available',
-          'uom_id',
-          'uom_name',
-          'delivery_time_days',
-          'description_sale',
-          'description',
-          'product_tag_ids',
-          'product_variant_id',
-          'product_variant_ids',
-          'lb_rating_avg',
-          'lb_review_count',
-          'image_512',
-          'image_1920',
-        ],
-      },
+      { fields: variantFields },
     );
-    if (Array.isArray(res?.result) && res.result.length > 0) {
-      return res;
+    if (Array.isArray(varRes?.result) && varRes.result.length > 0) {
+      return varRes;
     }
   } catch (_) {}
 
-  // Fallback: If not found in product.template, try reading from product.product
   return callOdooRpc(
-    'product.product',
+    'product.template',
     'read',
     [[Number(productId)]],
-    {
-      fields: [
-        'id',
-        'name',
-        'list_price',
-        'mrp_price',
-        'discount_percentage',
-        'discounted_price',
-        'categ_id',
-        'qty_available',
-        'uom_id',
-        'uom_name',
-        'delivery_time_days',
-        'description_sale',
-        'description',
-        'product_tag_ids',
-        'product_tmpl_id',
-        'lb_rating_avg',
-        'lb_review_count',
-        'image_512',
-        'image_1920',
-      ],
-    },
+    { fields: tmplFields },
   ).catch(() => ({ result: [] }));
 };
 
