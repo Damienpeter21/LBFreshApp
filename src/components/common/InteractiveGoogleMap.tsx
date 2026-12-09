@@ -25,10 +25,9 @@ import { useTheme } from '../../theme';
 
 let WebViewComponent: any = null;
 try {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
   const webviewModule = require('react-native-webview');
   WebViewComponent = webviewModule.WebView;
-} catch (e) {
+} catch {
   WebViewComponent = null;
 }
 
@@ -89,7 +88,7 @@ export const InteractiveGoogleMap = React.forwardRef<
 >(
   (
     {
-      mode = 'picker',
+      mode: _mode = 'picker',
       initialLocation,
       initialZoom = 16,
       showControls = true,
@@ -605,7 +604,12 @@ export const InteractiveGoogleMap = React.forwardRef<
             />
 
             {isLoading && (
-              <View style={[styles.loadingOverlay, { backgroundColor: isDark ? 'rgba(15,23,42,0.8)' : 'rgba(255,255,255,0.8)' }]}>
+              <View
+                style={[
+                  styles.loadingOverlay,
+                  isDark ? styles.loadingOverlayDark : styles.loadingOverlayLight,
+                ]}
+              >
                 <ActivityIndicator size="large" color={colors.primary} />
                 <Text style={[styles.loadingText, { color: colors.textPrimary }]}>
                   Loading Interactive Google Map...
@@ -691,6 +695,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
+  },
+  loadingOverlayDark: {
+    backgroundColor: 'rgba(15,23,42,0.8)',
+  },
+  loadingOverlayLight: {
+    backgroundColor: 'rgba(255,255,255,0.8)',
   },
   loadingText: {
     marginTop: 10,

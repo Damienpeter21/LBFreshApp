@@ -138,7 +138,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
         if (storedUserKey && !isNaN(Number(storedUserKey))) {
           orderId = Number(storedUserKey);
         }
-      } catch (_) {}
+      } catch {}
     }
     if (!orderId) {
       try {
@@ -146,7 +146,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
         if (storedId && !isNaN(Number(storedId))) {
           orderId = Number(storedId);
         }
-      } catch (_) {}
+      } catch {}
     }
     if (!orderId && partnerId) {
       try {
@@ -155,7 +155,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
         if (draftCarts.length > 0 && draftCarts[0]?.id) {
           orderId = Number(draftCarts[0].id);
         }
-      } catch (_) {}
+      } catch {}
     }
 
     try {
@@ -227,7 +227,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
         if (orderId && typeof orderId === 'number') {
           try {
             await CartService.clearCart(orderId);
-          } catch (_) {}
+          } catch {}
         }
 
         const orderPayload = {
@@ -344,7 +344,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
                   paymentStatus: 'failed',
                 });
                 await CartService.updateSaleOrderRef(orderId, 'PAYMENT_FAILED');
-              } catch (_) {}
+              } catch {}
 
               showStatusModal({
                 type: 'error',
@@ -367,7 +367,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
                 paymentStatus: 'failed',
               });
               await CartService.updateSaleOrderRef(orderId, 'PAYMENT_FAILED');
-            } catch (_) {}
+            } catch {}
 
             setProcessing(false);
             showStatusModal({
@@ -399,17 +399,17 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
               if (typeof rpErr.description === 'string' && rpErr.description.trim().startsWith('{')) {
                 try {
                   parsedErrorObj = JSON.parse(rpErr.description);
-                } catch (_) {}
+                } catch {}
               }
               if (!parsedErrorObj && rpErr.error && typeof rpErr.error === 'object') {
                 parsedErrorObj = rpErr.error;
               } else if (!parsedErrorObj && typeof rpErr.error === 'string' && rpErr.error.trim().startsWith('{')) {
                 try {
                   parsedErrorObj = JSON.parse(rpErr.error);
-                } catch (_) {}
+                } catch {}
               }
             }
-          } catch (_) {}
+          } catch {}
 
           const lowerRaw = (rawErrorStr + ' ' + (rpErr?.description || '') + ' ' + (rpErr?.message || '')).toLowerCase();
           const errSource = String(parsedErrorObj?.error?.source || parsedErrorObj?.source || rpErr?.source || '');
@@ -444,7 +444,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
               orderId,
               isUserCancelled ? 'PAYMENT_CANCELLED' : 'PAYMENT_FAILED',
             );
-          } catch (_) {}
+          } catch {}
 
           setProcessing(false);
 
@@ -572,7 +572,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
 
       // 5. Confirm Sale Order in Odoo (action_confirm) & Create Delivery Order (stock.picking)
       let finalOrderDeliveryFee = shippingFee !== undefined ? shippingFee : 0;
-      let finalOrderOtp: string | undefined = undefined;
+      let finalOrderOtp: string | undefined;
       if (orderId && typeof orderId === 'number') {
         try {
           await CartService.confirmSaleOrder(orderId);
@@ -724,7 +724,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
 
           {/* Order number badge */}
           <View style={[styles.orderNumberBadge, { backgroundColor: colors.surfaceVariant }]}>
-            <Ionicons name="receipt-outline" size={13} color={colors.primary} style={{ marginRight: 5 }} />
+            <Ionicons name="receipt-outline" size={13} color={colors.primary} style={styles.mr5} />
             <Text style={[styles.orderNumberText, { color: colors.primary }]}>
               ORDER #{confirmedOrderName || confirmedOrderId}
             </Text>
@@ -734,11 +734,11 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
           <View
             style={[
               styles.successInfoCard,
+              isCod ? styles.codBorder : styles.onlineBorder,
               {
                 backgroundColor: isCod
                   ? (isDark ? 'rgba(22,163,74,0.12)' : '#F0FDF4')
                   : (isDark ? 'rgba(2,132,199,0.12)' : '#F0F9FF'),
-                borderColor: isCod ? '#16A34A' : '#0284C7',
               },
             ]}
           >
@@ -746,10 +746,10 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
               name={isCod ? 'cash-outline' : 'shield-checkmark-outline'}
               size={22}
               color={isCod ? '#16A34A' : '#0284C7'}
-              style={{ marginRight: 12 }}
+              style={styles.mr12}
             />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.successInfoTitle, { color: isCod ? '#16A34A' : '#0284C7' }]}>
+            <View style={styles.flexOne}>
+              <Text style={[styles.successInfoTitle, isCod ? styles.codText : styles.onlineText]}>
                 {isCod ? 'Cash on Delivery' : 'Payment Verified ✓'}
               </Text>
               <Text style={[styles.successInfoSub, { color: colors.textSecondary }]}>
@@ -770,15 +770,12 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
             <View
               style={[
                 styles.successInfoCard,
-                {
-                  backgroundColor: isDark ? 'rgba(217,119,6,0.12)' : '#FFFBEB',
-                  borderColor: '#D97706',
-                },
+                isDark ? styles.deliveryOrderCardDark : styles.deliveryOrderCardLight,
               ]}
             >
-              <Ionicons name="cube-outline" size={22} color="#D97706" style={{ marginRight: 12 }} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.successInfoTitle, { color: '#D97706' }]}>
+              <Ionicons name="cube-outline" size={22} color="#D97706" style={styles.mr12} />
+              <View style={styles.flexOne}>
+                <Text style={[styles.successInfoTitle, styles.deliveryOrderTitle]}>
                   Delivery Order Created
                 </Text>
                 <Text style={[styles.successInfoSub, { color: colors.textSecondary }]}>
@@ -801,10 +798,10 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
               },
             ]}
           >
-            <Ionicons name="bicycle-outline" size={16} color={colors.primary} style={{ marginRight: 8 }} />
+            <Ionicons name="bicycle-outline" size={16} color={colors.primary} style={styles.mr8} />
             <Text style={[styles.successEtaText, { color: colors.textSecondary }]}>
               Fresh items will be delivered to your doorstep in{' '}
-              <Text style={{ fontWeight: '800', color: colors.textPrimary }}>~15 minutes</Text>
+              <Text style={[styles.bold800, { color: colors.textPrimary }]}>~15 minutes</Text>
             </Text>
           </View>
 
@@ -819,7 +816,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
               }}
               style={[styles.viewOrdersBtn, { backgroundColor: colors.primary, borderRadius: borderRadius.md }]}
             >
-              <Ionicons name="receipt-outline" size={16} color={colors.onPrimary} style={{ marginRight: 8 }} />
+              <Ionicons name="receipt-outline" size={16} color={colors.onPrimary} style={styles.mr8} />
               <Text style={[styles.viewOrdersBtnText, { color: colors.onPrimary }]}>
                 View Order Details
               </Text>
@@ -881,7 +878,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
               </Text>
               {selectedAddress && (
                 <View style={[styles.confirmedPill, { backgroundColor: `${colors.primary}12` }]}>
-                  <Ionicons name="checkmark-circle" size={12} color={colors.primary} style={{ marginRight: 3 }} />
+                  <Ionicons name="checkmark-circle" size={12} color={colors.primary} style={styles.mr3} />
                   <Text style={[styles.confirmedPillText, { color: colors.primary }]}>CONFIRMED</Text>
                 </View>
               )}
@@ -927,7 +924,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
                   { backgroundColor: `${colors.secondary}12`, borderColor: `${colors.secondary}30` },
                 ]}
               >
-                <Ionicons name="flash" size={13} color={colors.secondary} style={{ marginRight: 5 }} />
+                <Ionicons name="flash" size={13} color={colors.secondary} style={styles.mr5} />
                 <Text style={[styles.deliveryEtaText, { color: colors.secondary }]}>
                   15-Min Doorstep Express Delivery
                 </Text>
@@ -967,7 +964,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
             </Text>
           </View>
           <View style={[styles.secureBadge, { backgroundColor: colors.surface }]}>
-            <Ionicons name="shield-checkmark" size={14} color={colors.primary} style={{ marginRight: 4 }} />
+            <Ionicons name="shield-checkmark" size={14} color={colors.primary} style={styles.mr4} />
             <Text style={[styles.secureText, { color: colors.primary }]}>256-Bit Encrypted</Text>
           </View>
         </View>
@@ -983,7 +980,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
               },
             ]}
           >
-            <Ionicons name="pricetag" size={15} color={colors.secondary} style={{ marginRight: 6 }} />
+            <Ionicons name="pricetag" size={15} color={colors.secondary} style={styles.mr6} />
             <Text style={[styles.couponSavingsText, { color: colors.secondary }]}>
               Coupon Savings of ₹{discount} applied{couponCode ? ` (${couponCode})` : ''}
             </Text>
@@ -1009,8 +1006,8 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
                     backgroundColor: colors.card,
                     borderColor: isSelected ? colors.primary : colors.border,
                     borderRadius: borderRadius.lg,
-                    shadowColor: isSelected ? colors.primary : '#000',
                   },
+                  isSelected ? { shadowColor: colors.primary } : styles.optionShadowNeutral,
                 ]}
               >
                 <View
@@ -1067,7 +1064,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
             },
           ]}
         >
-          <Ionicons name="lock-closed" size={18} color={colors.primary} style={{ marginRight: 8 }} />
+          <Ionicons name="lock-closed" size={18} color={colors.primary} style={styles.mr8} />
           <Text style={[styles.trustCardText, { color: colors.textSecondary }]}>
             Safe and seamless checkout powered by Razorpay 256-Bit Encryption and Odoo Accounting.
           </Text>
@@ -1078,11 +1075,11 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
       <View
         style={[
           styles.bottomBar,
+          styles.bottomBarPadTop,
           {
             backgroundColor: colors.surface,
             borderTopColor: colors.border,
             paddingHorizontal: spacing.md,
-            paddingTop: 12,
             paddingBottom: Math.max(insets.bottom, 14),
           },
         ]}
@@ -1098,10 +1095,10 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
           disabled={processing}
           style={[
             styles.payBtn,
+            processing && styles.opacityProcessing,
             {
               backgroundColor: colors.primary,
               borderRadius: borderRadius.md,
-              opacity: processing ? 0.7 : 1,
             },
           ]}
         >
@@ -1505,5 +1502,61 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
     flex: 1,
+  },
+  flexOne: {
+    flex: 1,
+  },
+  mr3: {
+    marginRight: 3,
+  },
+  mr4: {
+    marginRight: 4,
+  },
+  mr5: {
+    marginRight: 5,
+  },
+  mr6: {
+    marginRight: 6,
+  },
+  mr8: {
+    marginRight: 8,
+  },
+  mr12: {
+    marginRight: 12,
+  },
+  bold800: {
+    fontWeight: '800',
+  },
+  codBorder: {
+    borderColor: '#16A34A',
+  },
+  onlineBorder: {
+    borderColor: '#0284C7',
+  },
+  codText: {
+    color: '#16A34A',
+  },
+  onlineText: {
+    color: '#0284C7',
+  },
+  deliveryOrderCardDark: {
+    backgroundColor: 'rgba(217,119,6,0.12)',
+    borderColor: '#D97706',
+  },
+  deliveryOrderCardLight: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#D97706',
+  },
+  deliveryOrderTitle: {
+    color: '#D97706',
+  },
+  optionShadowNeutral: {
+    shadowColor: '#000',
+  },
+  bottomBarPadTop: {
+    paddingTop: 12,
+  },
+  opacityProcessing: {
+    opacity: 0.7,
   },
 });

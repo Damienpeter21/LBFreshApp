@@ -25,7 +25,6 @@ import {
   getAllProducts,
   getProductsByCategory,
   getProductsByProductIds,
-  searchProducts,
 } from '../services/ProductActions';
 import { getProductCategoriesData } from '../../home/services/HomeActions';
 
@@ -60,7 +59,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
   onRequireAuth,
 }) => {
   const insets = useSafeAreaInsets();
-  const { colors, spacing, borderRadius } = useTheme();
+  const { colors, borderRadius } = useTheme();
   const { isAuthenticated } = useAuth();
   const { totalQuantity, totalAmount } = useCart();
   const categoryListRef = React.useRef<FlatList>(null);
@@ -136,7 +135,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
               animated: true,
               viewPosition: 0.5,
             });
-          } catch (_) {}
+          } catch {}
         }, 120);
       }
     }
@@ -245,8 +244,6 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
     return result;
   }, [loadedProducts, searchQuery, sortBy]);
 
-  const activeFiltersCount = sortBy !== 'relevance' ? 1 : 0;
-
   const resetAllFilters = () => {
     setSelectedCategory('all');
     setSearchQuery('');
@@ -330,7 +327,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
         {/* Expandable Search Input */}
         {showSearch && (
           <View style={[styles.searchRow, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
-            <Ionicons name="search-outline" size={16} color={colors.primary} style={{ marginRight: 8 }} />
+            <Ionicons name="search-outline" size={16} color={colors.primary} style={styles.searchIcon} />
             <TextInput
               style={[styles.searchInput, { color: colors.textPrimary }]}
               placeholder="Search for products, brands and more..."
@@ -384,9 +381,9 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
                   <Text
                     style={[
                       styles.catTabText,
+                      isSelected ? styles.tabSelectedText : styles.tabDefaultText,
                       {
                         color: isSelected ? colors.onPrimary : colors.textPrimary,
-                        fontWeight: isSelected ? '800' : '600',
                       },
                     ]}
                   >
@@ -406,7 +403,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
             style={[styles.filterBtn, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}
             activeOpacity={0.75}
           >
-            <Ionicons name="swap-vertical" size={14} color={colors.primary} style={{ marginRight: 4 }} />
+            <Ionicons name="swap-vertical" size={14} color={colors.primary} style={styles.sortIconLeft} />
             <Text style={[styles.filterBtnText, { color: colors.textPrimary }]}>
               {sortBy === 'relevance'
                 ? 'Sort'
@@ -418,7 +415,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
                       ? 'Top Rated'
                       : 'Discount'}
             </Text>
-            <Ionicons name="chevron-down" size={12} color={colors.textSecondary} style={{ marginLeft: 3 }} />
+            <Ionicons name="chevron-down" size={12} color={colors.textSecondary} style={styles.sortIconRight} />
           </TouchableOpacity>
 
           {/* Results Count */}
@@ -516,7 +513,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
             style={styles.viewCartButton}
           >
             <Text style={[styles.viewCartText, { color: colors.onPrimary }]}>View Cart</Text>
-            <Ionicons name="cart" size={16} color={colors.onPrimary} style={{ marginLeft: 6 }} />
+            <Ionicons name="cart" size={16} color={colors.onPrimary} style={styles.viewCartIcon} />
             <Ionicons name="chevron-forward" size={14} color={colors.onPrimary} />
           </TouchableOpacity>
         </View>
@@ -565,9 +562,9 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
                   <Text
                     style={[
                       styles.sortOptionText,
+                      isChosen ? styles.sortOptionChosen : styles.sortOptionDefault,
                       {
                         color: isChosen ? colors.primary : colors.textPrimary,
-                        fontWeight: isChosen ? '800' : '500',
                       },
                     ]}
                   >
@@ -826,5 +823,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     justifyContent: 'space-between',
     paddingTop: 8,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  tabSelectedText: {
+    fontWeight: '800',
+  },
+  tabDefaultText: {
+    fontWeight: '600',
+  },
+  sortIconLeft: {
+    marginRight: 4,
+  },
+  sortIconRight: {
+    marginLeft: 3,
+  },
+  viewCartIcon: {
+    marginLeft: 6,
+  },
+  sortOptionChosen: {
+    fontWeight: '800',
+  },
+  sortOptionDefault: {
+    fontWeight: '500',
   },
 });

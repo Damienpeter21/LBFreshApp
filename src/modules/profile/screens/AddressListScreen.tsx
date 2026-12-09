@@ -28,13 +28,12 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
   onSelectAndReturn,
 }) => {
   const insets = useSafeAreaInsets();
-  const { colors, spacing, borderRadius } = useTheme();
+  const { colors, borderRadius } = useTheme();
   const {
     addresses,
     selectedAddress,
     loading,
     deleteAddress,
-    setDefaultAddress,
     selectAddress,
     refreshAddresses,
   } = useAddress();
@@ -71,10 +70,10 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
       <View
         style={[
           styles.addressCard,
+          isSelected ? styles.addressCardSelected : styles.addressCardUnselected,
           {
             backgroundColor: colors.card,
             borderColor: isSelected ? colors.primary : colors.border,
-            borderWidth: isSelected ? 1.5 : 1,
             borderRadius: borderRadius.xl,
           },
         ]}
@@ -104,7 +103,7 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
                 name={item.type === 'WORK' ? 'briefcase' : 'home'}
                 size={11}
                 color={colors.primary}
-                style={{ marginRight: 3 }}
+                style={styles.smallIconGap}
               />
               <Text style={[styles.typePillText, { color: colors.primary }]}>
                 {item.type}
@@ -146,7 +145,7 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
               name={isSelected ? 'checkmark-circle' : 'radio-button-off'}
               size={15}
               color={isSelected ? colors.onPrimary : colors.textSecondary}
-              style={{ marginRight: 5 }}
+              style={styles.mediumIconGap}
             />
             <Text
               style={[
@@ -201,11 +200,11 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
           onPress={onNavigateToAddAddress}
           style={[
             styles.addNewAddressBar,
+            isMaxLimitReached ? styles.opacityMuted : styles.opacityFull,
             {
               backgroundColor: isMaxLimitReached ? colors.surfaceVariant : `${colors.primary}10`,
               borderColor: isMaxLimitReached ? colors.border : colors.primary,
               borderRadius: borderRadius.lg,
-              opacity: isMaxLimitReached ? 0.65 : 1,
             },
           ]}
         >
@@ -224,9 +223,9 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
           <Text
             style={[
               styles.addNewAddressText,
+              styles.flexOne,
               {
                 color: isMaxLimitReached ? colors.textSecondary : colors.primary,
-                flex: 1,
               },
             ]}
           >
@@ -240,27 +239,26 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
 
       {/* Loading Skeleton / Addresses List / Empty State */}
       {loading ? (
-        <View style={{ padding: 16 }}>
+        <View style={styles.skeletonList}>
           {[1, 2, 3].map(i => (
             <View
               key={i}
               style={[
                 styles.addressCard,
+                styles.skeletonCard,
                 {
                   backgroundColor: colors.card,
                   borderColor: colors.border,
                   borderRadius: borderRadius.xl,
-                  padding: 16,
-                  marginBottom: 14,
                 },
               ]}
             >
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
+              <View style={styles.skeletonCardHeader}>
                 <Skeleton width={120} height={18} borderRadius={6} />
                 <Skeleton width={60} height={18} borderRadius={10} />
               </View>
-              <Skeleton width="85%" height={14} borderRadius={4} style={{ marginBottom: 6 }} />
-              <Skeleton width="60%" height={14} borderRadius={4} style={{ marginBottom: 14 }} />
+              <Skeleton width="85%" height={14} borderRadius={4} style={styles.skeletonLine1} />
+              <Skeleton width="60%" height={14} borderRadius={4} style={styles.skeletonLine2} />
               <Skeleton width="100%" height={38} borderRadius={8} />
             </View>
           ))}
@@ -416,5 +414,44 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
+  },
+  addressCardSelected: {
+    borderWidth: 1.5,
+  },
+  addressCardUnselected: {
+    borderWidth: 1,
+  },
+  smallIconGap: {
+    marginRight: 3,
+  },
+  mediumIconGap: {
+    marginRight: 5,
+  },
+  opacityMuted: {
+    opacity: 0.65,
+  },
+  opacityFull: {
+    opacity: 1,
+  },
+  flexOne: {
+    flex: 1,
+  },
+  skeletonList: {
+    padding: 16,
+  },
+  skeletonCard: {
+    padding: 16,
+    marginBottom: 14,
+  },
+  skeletonCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  skeletonLine1: {
+    marginBottom: 6,
+  },
+  skeletonLine2: {
+    marginBottom: 14,
   },
 });

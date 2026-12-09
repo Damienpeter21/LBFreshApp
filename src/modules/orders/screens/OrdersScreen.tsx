@@ -115,7 +115,7 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({
               name="search-outline"
               size={18}
               color={colors.textSecondary}
-              style={{ marginRight: 8 }}
+              style={styles.searchIcon}
             />
             <TextInput
               value={searchQuery}
@@ -162,14 +162,14 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({
                   name={item.icon}
                   size={14}
                   color={isSelected ? colors.onPrimary : colors.textSecondary}
-                  style={{ marginRight: 4 }}
+                  style={styles.tabIcon}
                 />
                 <Text
                   style={[
                     styles.tabLabel,
+                    isSelected ? styles.tabLabelSelected : styles.tabLabelDefault,
                     {
                       color: isSelected ? colors.onPrimary : colors.textPrimary,
-                      fontWeight: isSelected ? '800' : '600',
                     },
                   ]}
                 >
@@ -178,13 +178,11 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({
                 <View
                   style={[
                     styles.countBadge,
-                    {
-                      backgroundColor: isSelected
-                        ? 'rgba(255, 255, 255, 0.25)'
-                        : isDark
-                        ? 'rgba(255, 255, 255, 0.08)'
-                        : 'rgba(0, 0, 0, 0.06)',
-                    },
+                    isSelected
+                      ? styles.countBadgeSelected
+                      : isDark
+                      ? styles.countBadgeDark
+                      : styles.countBadgeLight,
                   ]}
                 >
                   <Text
@@ -221,13 +219,13 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({
                 <Skeleton width={110} height={20} borderRadius={6} />
                 <Skeleton width={85} height={22} borderRadius={12} />
               </View>
-              <View style={{ flexDirection: 'row', gap: 10, marginVertical: 14 }}>
+              <View style={styles.skeletonThumbsRow}>
                 <Skeleton width={48} height={48} borderRadius={10} />
                 <Skeleton width={48} height={48} borderRadius={10} />
                 <Skeleton width={48} height={48} borderRadius={10} />
               </View>
-              <Skeleton width="80%" height={16} borderRadius={4} style={{ marginBottom: 8 }} />
-              <Skeleton width="50%" height={14} borderRadius={4} style={{ marginBottom: 14 }} />
+              <Skeleton width="80%" height={16} borderRadius={4} style={styles.skeletonTitleLine} />
+              <Skeleton width="50%" height={14} borderRadius={4} style={styles.skeletonSubLine} />
               <View style={styles.skeletonFooter}>
                 <Skeleton width={90} height={22} borderRadius={6} />
                 <Skeleton width={120} height={36} borderRadius={10} />
@@ -364,5 +362,37 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingTop: 12,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  tabIcon: {
+    marginRight: 4,
+  },
+  tabLabelSelected: {
+    fontWeight: '800',
+  },
+  tabLabelDefault: {
+    fontWeight: '600',
+  },
+  countBadgeSelected: {
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+  },
+  countBadgeDark: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  countBadgeLight: {
+    backgroundColor: 'rgba(0, 0, 0, 0.06)',
+  },
+  skeletonThumbsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginVertical: 14,
+  },
+  skeletonTitleLine: {
+    marginBottom: 8,
+  },
+  skeletonSubLine: {
+    marginBottom: 14,
   },
 });

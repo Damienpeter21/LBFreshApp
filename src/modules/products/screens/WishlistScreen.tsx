@@ -168,7 +168,7 @@ export const WishlistScreen: React.FC<WishlistScreenProps> = ({
                         name={inCartQty > 0 ? 'checkmark-circle' : 'cart-outline'}
                         size={15}
                         color={colors.onPrimary}
-                        style={{ marginRight: 4 }}
+                        style={styles.cartBtnIcon}
                       />
                       <Text style={[styles.cartBtnText, { color: colors.onPrimary }]}>
                         {inCartQty > 0 ? `In Cart (${inCartQty})` : 'Add to Cart'}
@@ -291,5 +291,8 @@ const styles = StyleSheet.create({
   cartBtnText: {
     fontSize: 12,
     fontWeight: '800',
+  },
+  cartBtnIcon: {
+    marginRight: 4,
   },
 });

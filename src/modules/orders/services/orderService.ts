@@ -357,7 +357,7 @@ export class OrderService {
         await callOdooRpc('sale.order', 'write', [[numId], { state: 'cancel' }]);
       }
       return res;
-    } catch (err) {
+    } catch {
       return callOdooRpc('sale.order', 'write', [[numId], { state: 'cancel' }]);
     }
   }

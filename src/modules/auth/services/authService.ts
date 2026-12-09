@@ -1,7 +1,6 @@
 // src/modules/auth/services/authService.ts
 import {
   AUTH_STORAGE_KEYS,
-  GOOGLE_SETTINGS,
   ODOO_CONFIG,
   ODOO_DEFAULT_HEADERS,
   axiosInstance,
@@ -632,7 +631,7 @@ export class AuthService {
         {},
         { uid: null, password: null },
       );
-    } catch (_) {
+    } catch {
       // Ignore network errors on logout
     } finally {
       await clearStoredAuthTokens();

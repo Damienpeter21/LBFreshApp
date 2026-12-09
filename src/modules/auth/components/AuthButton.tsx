@@ -44,19 +44,18 @@ export const AuthButton: React.FC<AuthButtonProps> = ({
     : colors.onPrimary;
 
   const borderColor = isOutline ? colors.primary : 'transparent';
+  const noShadow = disabled || isOutline;
 
   return (
     <TouchableOpacity
       style={[
         styles.button,
+        isOutline ? styles.outlineBorder : styles.noBorder,
+        noShadow ? styles.noShadow : [styles.withShadow, { shadowColor: colors.primary }],
         {
           backgroundColor,
           borderColor,
-          borderWidth: isOutline ? 1.5 : 0,
           borderRadius: borderRadius.md,
-          shadowColor: disabled || isOutline ? 'transparent' : colors.primary,
-          shadowOpacity: disabled || isOutline ? 0 : 0.25,
-          elevation: disabled || isOutline ? 0 : 3,
         },
         style,
       ]}
@@ -86,5 +85,20 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     letterSpacing: 0.3,
+  },
+  outlineBorder: {
+    borderWidth: 1.5,
+  },
+  noBorder: {
+    borderWidth: 0,
+  },
+  noShadow: {
+    shadowColor: 'transparent',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  withShadow: {
+    shadowOpacity: 0.25,
+    elevation: 3,
   },
 });

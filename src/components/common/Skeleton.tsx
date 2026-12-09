@@ -23,7 +23,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({
   style,
   children,
 }) => {
-  const { colors, isDark } = useTheme();
+  const { isDark } = useTheme();
   const animatedValue = useRef(new Animated.Value(0.4)).current;
 
   useEffect(() => {

@@ -10,13 +10,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { GOOGLE_SETTINGS } from '../../../app/config';
 import { useTheme } from '../../../theme';
 import { AuthButton } from '../components/AuthButton';
 import { AuthInput } from '../components/AuthInput';
 import { AuthLogo } from '../components/AuthLogo';
 import { GoogleAccountPickerModal } from '../components/GoogleAccountPickerModal';
-import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { useAuth } from '../hooks/useAuth';
 
 interface LoginScreenProps {
@@ -45,10 +43,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     if (success && onLoginSuccess) {
       onLoginSuccess();
     }
-  };
-
-  const handleGoogleSignInPress = () => {
-    setShowGooglePicker(true);
   };
 
   const handleSelectGoogleAccount = async (account: {
@@ -92,7 +86,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <Ionicons name="close" size={20} color={colors.textPrimary} />
             </TouchableOpacity>
           ) : (
-            <View style={{ width: 38 }} />
+            <View style={styles.closeBtnSpacer} />
           )}
 
           {onBack && (
@@ -108,17 +102,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         {/* Trust Badges */}
         <View style={[styles.trustRow, { backgroundColor: colors.surfaceVariant, borderRadius: borderRadius.md }]}>
           <View style={styles.trustItem}>
-            <Ionicons name="shield-checkmark-outline" size={14} color={colors.primary} style={{ marginRight: 4 }} />
+            <Ionicons name="shield-checkmark-outline" size={14} color={colors.primary} style={styles.trustIcon} />
             <Text style={[styles.trustText, { color: colors.textPrimary }]}>100% Genuine</Text>
           </View>
           <View style={[styles.trustDivider, { backgroundColor: colors.border }]} />
           <View style={styles.trustItem}>
-            <Ionicons name="flash-outline" size={14} color={colors.secondary} style={{ marginRight: 4 }} />
+            <Ionicons name="flash-outline" size={14} color={colors.secondary} style={styles.trustIcon} />
             <Text style={[styles.trustText, { color: colors.textPrimary }]}>Express Delivery</Text>
           </View>
           <View style={[styles.trustDivider, { backgroundColor: colors.border }]} />
           <View style={styles.trustItem}>
-            <Ionicons name="refresh-outline" size={14} color={colors.primary} style={{ marginRight: 4 }} />
+            <Ionicons name="refresh-outline" size={14} color={colors.primary} style={styles.trustIcon} />
             <Text style={[styles.trustText, { color: colors.textPrimary }]}>Easy Returns</Text>
           </View>
         </View>
@@ -176,7 +170,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 name="alert-circle"
                 size={16}
                 color={colors.error}
-                style={{ marginRight: 8, marginTop: 1 }}
+                style={styles.errorBannerIcon}
               />
               <Text style={[styles.errorBannerText, { color: colors.error }]}>{error}</Text>
             </View>
@@ -416,5 +410,15 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     lineHeight: 19,
+  },
+  closeBtnSpacer: {
+    width: 38,
+  },
+  trustIcon: {
+    marginRight: 4,
+  },
+  errorBannerIcon: {
+    marginRight: 8,
+    marginTop: 1,
   },
 });

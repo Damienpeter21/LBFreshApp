@@ -1,4 +1,4 @@
-import { OdooProductRaw, Product } from '../types/product';
+import { Product } from '../types/product';
 import { API_SETTINGS } from '../../../app/config/apiSettings';
 
 const normalizeRawImageField = (val: unknown): string | undefined => {

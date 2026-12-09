@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Dimensions,
   FlatList,
-  ActivityIndicator,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -14,7 +13,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { Skeleton, SmartImage } from '../../../components';
 import { useTheme } from '../../../theme';
-import { useAuth } from '../../auth';
 import { Category, Product } from '../../products/types/product';
 import { ProductCard } from '../../products/components';
 import { mapOdooProductToProduct, resolveProductImageUrls } from '../../products/utils/productMapper';
@@ -72,7 +70,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const { colors, spacing, borderRadius } = useTheme();
-  const { isAuthenticated } = useAuth();
   const { totalQuantity, totalAmount } = useCart();
 
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -114,15 +111,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     };
     const sanitizeProduct = (p: any) => {
       if (!p || typeof p !== 'object') return p;
-      const {
-        image_512,
-        image_1920,
-        image_1024,
-        image_256,
-        image_128,
-        ...rest
-      } = p;
-      return rest;
+      const clean = { ...p };
+      delete clean.image_512;
+      delete clean.image_1920;
+      delete clean.image_1024;
+      delete clean.image_256;
+      delete clean.image_128;
+      return clean;
     };
     try {
       return {
@@ -158,72 +153,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           ? data.allProducts.slice(0, 30).map(sanitizeProduct)
           : [],
       };
-    } catch (_) {
+    } catch {
       return data;
     }
   }, []);
 
-  // 1. Instant Cache Restoration: loads immediately on startup without network delay
-  useEffect(() => {
-    let isMounted = true;
-    const restoreCachedHomeData = async () => {
-      // Proactively clear legacy bloated cache key so SQLite CursorWindow is clean
-      storage.delete(LEGACY_HOME_PAGE_CACHE_KEY).catch(() => {});
-      try {
-        const cached = await storage.getJson<any>(HOME_PAGE_CACHE_KEY);
-        if (cached && isMounted) {
-          setHomePageData(prev => ({
-            productCategories:
-              Array.isArray(cached.productCategories) && cached.productCategories.length > 0
-                ? cached.productCategories
-                : prev.productCategories,
-            dealoftheday:
-              Array.isArray(cached.dealoftheday) && cached.dealoftheday.length > 0
-                ? cached.dealoftheday
-                : prev.dealoftheday,
-            newarrivals:
-              Array.isArray(cached.newarrivals) && cached.newarrivals.length > 0
-                ? cached.newarrivals
-                : prev.newarrivals,
-            popularProducts:
-              Array.isArray(cached.popularProducts) && cached.popularProducts.length > 0
-                ? cached.popularProducts
-                : prev.popularProducts,
-            allProducts:
-              Array.isArray(cached.allProducts) && cached.allProducts.length > 0
-                ? cached.allProducts
-                : prev.allProducts,
-            banners:
-              Array.isArray(cached.banners) && cached.banners.length > 0
-                ? cached.banners
-                : prev.banners,
-          }));
-
-          const hasAnyData =
-            (cached.productCategories?.length ?? 0) > 0 ||
-            (cached.dealoftheday?.length ?? 0) > 0 ||
-            (cached.newarrivals?.length ?? 0) > 0 ||
-            (cached.popularProducts?.length ?? 0) > 0 ||
-            (cached.allProducts?.length ?? 0) > 0;
-          if (hasAnyData) {
-            setPageLoading(false);
-          }
-        }
-      } catch (err) {
-        console.warn('Could not restore cached home data:', err);
-      } finally {
-        // Fetch fresh data immediately on startup
-        getHomePageData(false);
-      }
-    };
-
-    restoreCachedHomeData();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  const getHomePageData = async (isRefresh = false) => {
+  const getHomePageData = useCallback(async (isRefresh = false) => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
 
@@ -333,7 +268,67 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       setPageLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [sanitizeDataForStorage]);
+
+  // 1. Instant Cache Restoration: loads immediately on startup without network delay
+  useEffect(() => {
+    let isMounted = true;
+    const restoreCachedHomeData = async () => {
+      // Proactively clear legacy bloated cache key so SQLite CursorWindow is clean
+      storage.delete(LEGACY_HOME_PAGE_CACHE_KEY).catch(() => {});
+      try {
+        const cached = await storage.getJson<any>(HOME_PAGE_CACHE_KEY);
+        if (cached && isMounted) {
+          setHomePageData(prev => ({
+            productCategories:
+              Array.isArray(cached.productCategories) && cached.productCategories.length > 0
+                ? cached.productCategories
+                : prev.productCategories,
+            dealoftheday:
+              Array.isArray(cached.dealoftheday) && cached.dealoftheday.length > 0
+                ? cached.dealoftheday
+                : prev.dealoftheday,
+            newarrivals:
+              Array.isArray(cached.newarrivals) && cached.newarrivals.length > 0
+                ? cached.newarrivals
+                : prev.newarrivals,
+            popularProducts:
+              Array.isArray(cached.popularProducts) && cached.popularProducts.length > 0
+                ? cached.popularProducts
+                : prev.popularProducts,
+            allProducts:
+              Array.isArray(cached.allProducts) && cached.allProducts.length > 0
+                ? cached.allProducts
+                : prev.allProducts,
+            banners:
+              Array.isArray(cached.banners) && cached.banners.length > 0
+                ? cached.banners
+                : prev.banners,
+          }));
+
+          const hasAnyData =
+            (cached.productCategories?.length ?? 0) > 0 ||
+            (cached.dealoftheday?.length ?? 0) > 0 ||
+            (cached.newarrivals?.length ?? 0) > 0 ||
+            (cached.popularProducts?.length ?? 0) > 0 ||
+            (cached.allProducts?.length ?? 0) > 0;
+          if (hasAnyData) {
+            setPageLoading(false);
+          }
+        }
+      } catch (err) {
+        console.warn('Could not restore cached home data:', err);
+      } finally {
+        // Fetch fresh data immediately on startup
+        getHomePageData(false);
+      }
+    };
+
+    restoreCachedHomeData();
+    return () => {
+      isMounted = false;
+    };
+  }, [getHomePageData]);
 
   useFocusEffect(
     useCallback(() => {
@@ -342,7 +337,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       if (Date.now() - lastFetchTimeRef.current > 45000) {
         getHomePageData(false);
       }
-    }, [])
+    }, [getHomePageData])
   );
 
   const onRefresh = () => {
@@ -506,7 +501,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             {/* Header */}
             <View style={[styles.searchDropdownHeader, { borderBottomColor: colors.border }]}>
               <View style={styles.dropdownHeaderLeft}>
-                <Ionicons name="search" size={15} color={colors.primary} style={{ marginRight: 6 }} />
+                <Ionicons name="search" size={15} color={colors.primary} style={styles.sectionIcon} />
                 <Text style={[styles.dropdownHeaderTitle, { color: colors.textPrimary }]}>
                   {searchLoading
                     ? 'Searching products...'
@@ -528,9 +523,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <View style={styles.searchSkeletonList}>
                 {[1, 2, 3].map(i => (
                   <View key={`skel_search_${i}`} style={styles.searchSkeletonRow}>
-                    <Skeleton width={44} height={44} borderRadius={borderRadius.sm} style={{ marginRight: 10 }} />
-                    <View style={{ flex: 1 }}>
-                      <Skeleton width="80%" height={14} borderRadius={4} style={{ marginBottom: 6 }} />
+                    <Skeleton width={44} height={44} borderRadius={borderRadius.sm} style={styles.searchSkelThumb} />
+                    <View style={styles.searchSkelLines}>
+                      <Skeleton width="80%" height={14} borderRadius={4} style={styles.searchSkelTopLine} />
                       <Skeleton width="40%" height={12} borderRadius={4} />
                     </View>
                   </View>
@@ -538,7 +533,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </View>
             ) : searchResults.length === 0 ? (
               <View style={styles.searchEmptyBox}>
-                <Ionicons name="cube-outline" size={30} color={colors.textSecondary} style={{ marginBottom: 6 }} />
+                <Ionicons name="cube-outline" size={30} color={colors.textSecondary} style={styles.searchEmptyIcon} />
                 <Text style={[styles.searchEmptyTitle, { color: colors.textPrimary }]}>
                   No products found
                 </Text>
@@ -553,6 +548,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   const unit = product.unit || (product as any).uom_name || '1 unit';
                   const categoryName = product.category || 'Grocery';
 
+                  const isLastSearchResult = index === Math.min(searchResults.length, 5) - 1;
+
                   return (
                     <TouchableOpacity
                       key={`search_item_${product.id}_${index}`}
@@ -560,9 +557,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       activeOpacity={0.75}
                       style={[
                         styles.searchResultRow,
+                        !isLastSearchResult && styles.searchResultBorder,
                         {
                           borderBottomColor: colors.border,
-                          borderBottomWidth: index === Math.min(searchResults.length, 5) - 1 ? 0 : 0.5,
                         },
                       ]}
                     >
@@ -607,7 +604,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         <Text style={[styles.itemPriceText, { color: colors.primary }]}>
                           ₹{price}
                         </Text>
-                        <Ionicons name="chevron-forward" size={14} color={colors.textSecondary} style={{ marginLeft: 4 }} />
+                        <Ionicons name="chevron-forward" size={14} color={colors.textSecondary} style={styles.resultChevronIcon} />
                       </View>
                     </TouchableOpacity>
                   );
@@ -633,7 +630,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <Text style={[styles.viewAllResultsText, { color: colors.primary }]}>
                     View all {searchResults.length} results for "{searchQuery.trim()}"
                   </Text>
-                  <Ionicons name="arrow-forward" size={15} color={colors.primary} style={{ marginLeft: 6 }} />
+                  <Ionicons name="arrow-forward" size={15} color={colors.primary} style={styles.viewAllArrowIcon} />
                 </TouchableOpacity>
               </View>
             )}
@@ -710,7 +707,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <View style={styles.sectionContainer}>
                 <View style={[styles.sectionHeaderRow, { paddingHorizontal: spacing.md }]}>
                   <View style={styles.sectionTitleWithIcon}>
-                    <Ionicons name="flame" size={19} color={colors.warning} style={{ marginRight: 6 }} />
+                    <Ionicons name="flame" size={19} color={colors.warning} style={styles.sectionIcon} />
                     <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                       Deals of the Day
                     </Text>
@@ -739,7 +736,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   keyExtractor={item => `deal_${item.id}`}
                   contentContainerStyle={[styles.horizontalProductsList, { paddingHorizontal: spacing.md }]}
                   renderItem={({ item }) => (
-                    <View style={{ marginRight: 10 }}>
+                    <View style={styles.horizontalCardItem}>
                       <ProductCard
                         product={item}
                         cardWidth={HORIZONTAL_CARD_WIDTH}
@@ -757,7 +754,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <View style={styles.sectionContainer}>
                 <View style={[styles.sectionHeaderRow, { paddingHorizontal: spacing.md }]}>
                   <View style={styles.sectionTitleWithIcon}>
-                    <Ionicons name="sparkles" size={17} color={colors.secondary} style={{ marginRight: 6 }} />
+                    <Ionicons name="sparkles" size={17} color={colors.secondary} style={styles.sectionIcon} />
                     <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                       New Arrivals
                     </Text>
@@ -798,7 +795,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <View style={styles.sectionContainer}>
                 <View style={[styles.sectionHeaderRow, { paddingHorizontal: spacing.md }]}>
                   <View style={styles.sectionTitleWithIcon}>
-                    <Ionicons name="trending-up" size={18} color={colors.primary} style={{ marginRight: 6 }} />
+                    <Ionicons name="trending-up" size={18} color={colors.primary} style={styles.sectionIcon} />
                     <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                       Popular Products
                     </Text>
@@ -839,7 +836,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <View style={styles.sectionContainer}>
                 <View style={[styles.sectionHeaderRow, { paddingHorizontal: spacing.md }]}>
                   <View style={styles.sectionTitleWithIcon}>
-                    <Ionicons name="grid" size={17} color={colors.primary} style={{ marginRight: 6 }} />
+                    <Ionicons name="grid" size={17} color={colors.primary} style={styles.sectionIcon} />
                     <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                       All Products
                     </Text>
@@ -905,7 +902,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             style={styles.viewCartButton}
           >
             <Text style={[styles.viewCartText, { color: colors.onPrimary }]}>View Cart</Text>
-            <Ionicons name="cart" size={16} color={colors.onPrimary} style={{ marginLeft: 6 }} />
+            <Ionicons name="cart" size={16} color={colors.onPrimary} style={styles.floatingCartIcon} />
             <Ionicons name="chevron-forward" size={14} color={colors.onPrimary} />
           </TouchableOpacity>
         </View>
@@ -1124,5 +1121,35 @@ const styles = StyleSheet.create({
   viewCartText: {
     fontSize: 14,
     fontWeight: '800',
+  },
+  sectionIcon: {
+    marginRight: 6,
+  },
+  searchSkelThumb: {
+    marginRight: 10,
+  },
+  searchSkelLines: {
+    flex: 1,
+  },
+  searchSkelTopLine: {
+    marginBottom: 6,
+  },
+  searchEmptyIcon: {
+    marginBottom: 6,
+  },
+  searchResultBorder: {
+    borderBottomWidth: 0.5,
+  },
+  resultChevronIcon: {
+    marginLeft: 4,
+  },
+  viewAllArrowIcon: {
+    marginLeft: 6,
+  },
+  horizontalCardItem: {
+    marginRight: 10,
+  },
+  floatingCartIcon: {
+    marginLeft: 6,
   },
 });

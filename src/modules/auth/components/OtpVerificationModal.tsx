@@ -162,7 +162,7 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
                   { backgroundColor: colors.surface, borderColor: colors.border },
                 ]}
               >
-                <Ionicons name="mail" size={14} color={colors.primary} style={{ marginRight: 6 }} />
+                <Ionicons name="mail" size={14} color={colors.primary} style={styles.badgeIcon} />
                 <Text
                   style={[styles.destinationText, { color: colors.textPrimary }]}
                   numberOfLines={1}
@@ -181,7 +181,7 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
                   name="logo-whatsapp"
                   size={14}
                   color="#25D366"
-                  style={{ marginRight: 6 }}
+                  style={styles.badgeIcon}
                 />
                 <Text
                   style={[styles.destinationText, { color: colors.textPrimary }]}
@@ -195,7 +195,7 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
             {/* Email OTP Input */}
             <View style={styles.inputGroup}>
               <View style={styles.labelRow}>
-                <Ionicons name="mail-outline" size={15} color={colors.textPrimary} style={{ marginRight: 6 }} />
+                <Ionicons name="mail-outline" size={15} color={colors.textPrimary} style={styles.badgeIcon} />
                 <Text style={[styles.inputLabel, { color: colors.textPrimary }]}>
                   Email OTP Code
                 </Text>
@@ -232,7 +232,7 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
                   name="logo-whatsapp"
                   size={15}
                   color="#25D366"
-                  style={{ marginRight: 6 }}
+                  style={styles.badgeIcon}
                 />
                 <Text style={[styles.inputLabel, { color: colors.textPrimary }]}>
                   WhatsApp OTP Code
@@ -266,7 +266,7 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
             {/* Error Message */}
             {errorMessage ? (
               <View style={[styles.errorContainer, { backgroundColor: colors.error + '12' }]}>
-                <Ionicons name="alert-circle" size={16} color={colors.error} style={{ marginRight: 6 }} />
+                <Ionicons name="alert-circle" size={16} color={colors.error} style={styles.badgeIcon} />
                 <Text style={[styles.errorText, { color: colors.error }]}>
                   {errorMessage}
                 </Text>
@@ -284,14 +284,14 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
                 activeOpacity={0.7}
               >
                 {isResending ? (
-                  <ActivityIndicator size="small" color={colors.primary} style={{ marginLeft: 6 }} />
+                  <ActivityIndicator size="small" color={colors.primary} style={styles.resendSpinner} />
                 ) : (
                   <Text
                     style={[
                       styles.resendAction,
+                      resendCountdown > 0 ? styles.resendActionWaiting : styles.resendActionReady,
                       {
                         color: resendCountdown > 0 ? colors.textTertiary : colors.primary,
-                        fontWeight: resendCountdown > 0 ? '600' : '800',
                       },
                     ]}
                   >
@@ -324,14 +324,12 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
                     name="checkmark-circle-outline"
                     size={20}
                     color={isVerifyDisabled ? colors.textTertiary : '#FFFFFF'}
-                    style={{ marginRight: 8 }}
+                    style={styles.validateIcon}
                   />
                   <Text
                     style={[
                       styles.validateButtonText,
-                      {
-                        color: isVerifyDisabled ? colors.textTertiary : '#FFFFFF',
-                      },
+                      isVerifyDisabled ? { color: colors.textTertiary } : styles.whiteText,
                     ]}
                   >
                     Validate OTP
@@ -503,5 +501,23 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     letterSpacing: 0.3,
+  },
+  badgeIcon: {
+    marginRight: 6,
+  },
+  resendSpinner: {
+    marginLeft: 6,
+  },
+  resendActionWaiting: {
+    fontWeight: '600',
+  },
+  resendActionReady: {
+    fontWeight: '800',
+  },
+  validateIcon: {
+    marginRight: 8,
+  },
+  whiteText: {
+    color: '#FFFFFF',
   },
 });

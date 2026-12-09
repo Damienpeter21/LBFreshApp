@@ -288,7 +288,7 @@ export const getProductCategoriesData = async (
     if (Array.isArray(cached) && cached.length > 0) {
       return { result: cached };
     }
-  } catch (_) { }
+  } catch { }
 
   // Fallback 2: Default pre-seeded categories (guarantees category section NEVER disappears on ANY device)
   return { result: DEFAULT_ACTIVE_CATEGORIES };

@@ -11,14 +11,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { GOOGLE_SETTINGS } from '../../../app/config';
 import { showErrorToast, showSuccessToast } from '../../../components/common/toast';
 import { useTheme } from '../../../theme';
 import { AuthButton } from '../components/AuthButton';
 import { AuthInput } from '../components/AuthInput';
 import { AuthLogo } from '../components/AuthLogo';
 import { GoogleAccountPickerModal } from '../components/GoogleAccountPickerModal';
-import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { OtpVerificationModal } from '../components/OtpVerificationModal';
 import { useAuth } from '../hooks/useAuth';
 import { AuthService } from '../services/authService';
@@ -197,10 +195,6 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
     }
   };
 
-  const handleGoogleSignUpPress = () => {
-    setShowGooglePicker(true);
-  };
-
   const handleSelectGoogleAccount = async (account: {
     email: string;
     name?: string;
@@ -252,7 +246,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
               <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
             </TouchableOpacity>
           ) : (
-            <View style={{ width: 38 }} />
+            <View style={styles.backBtnSpacer} />
           )}
 
           <View style={[styles.badgePill, { backgroundColor: colors.surfaceVariant }]}>
@@ -304,8 +298,8 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
             keyboardType="email-address"
             rightComponent={
               isVerified ? (
-                <View style={[styles.verifiedPill, { backgroundColor: '#E8F5E9' }]}>
-                  <Ionicons name="checkmark-circle" size={14} color="#2E7D32" style={{ marginRight: 3 }} />
+                <View style={styles.verifiedPill}>
+                  <Ionicons name="checkmark-circle" size={14} color="#2E7D32" style={styles.verifiedPillIcon} />
                   <Text style={styles.verifiedPillText}>Verified</Text>
                 </View>
               ) : null
@@ -332,8 +326,8 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
             error={phoneError || undefined}
             rightComponent={
               isVerified ? (
-                <View style={[styles.verifiedPill, { backgroundColor: '#E8F5E9' }]}>
-                  <Ionicons name="checkmark-circle" size={14} color="#2E7D32" style={{ marginRight: 3 }} />
+                <View style={styles.verifiedPill}>
+                  <Ionicons name="checkmark-circle" size={14} color="#2E7D32" style={styles.verifiedPillIcon} />
                   <Text style={styles.verifiedPillText}>Verified</Text>
                 </View>
               ) : null
@@ -382,8 +376,8 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
               ]}
             >
               <View style={styles.promptLeft}>
-                <Ionicons name="shield-outline" size={20} color={colors.primary} style={{ marginRight: 10 }} />
-                <View style={{ flex: 1 }}>
+                <Ionicons name="shield-outline" size={20} color={colors.primary} style={styles.promptIcon} />
+                <View style={styles.flexOne}>
                   <Text style={[styles.promptTitle, { color: colors.textPrimary }]}>
                     Account Verification Required
                   </Text>
@@ -412,7 +406,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
                     <Text
                       style={[
                         styles.verifyBtnText,
-                        { color: isFormComplete ? '#FFFFFF' : colors.textTertiary },
+                        isFormComplete ? styles.whiteText : { color: colors.textTertiary },
                       ]}
                     >
                       Verify Account
@@ -421,7 +415,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
                       name="arrow-forward"
                       size={14}
                       color={isFormComplete ? '#FFFFFF' : colors.textTertiary}
-                      style={{ marginLeft: 4 }}
+                      style={styles.verifyArrowIcon}
                     />
                   </View>
                 )}
@@ -432,14 +426,12 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
               style={[
                 styles.verifiedBanner,
                 {
-                  backgroundColor: '#E8F5E9',
-                  borderColor: '#A5D6A7',
                   borderRadius: borderRadius.md,
                 },
               ]}
             >
-              <Ionicons name="checkmark-done-circle" size={22} color="#2E7D32" style={{ marginRight: 10 }} />
-              <View style={{ flex: 1 }}>
+              <Ionicons name="checkmark-done-circle" size={22} color="#2E7D32" style={styles.verifiedBannerIcon} />
+              <View style={styles.flexOne}>
                 <Text style={styles.verifiedBannerTitle}>Account Verified Successfully</Text>
                 <Text style={styles.verifiedBannerDesc}>
                   Email & Mobile confirmed. You can now create your LBFresh account below.
@@ -601,9 +593,31 @@ const styles = StyleSheet.create({
   verifiedPill: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#E8F5E9',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
+  },
+  verifiedPillIcon: {
+    marginRight: 3,
+  },
+  backBtnSpacer: {
+    width: 38,
+  },
+  promptIcon: {
+    marginRight: 10,
+  },
+  flexOne: {
+    flex: 1,
+  },
+  whiteText: {
+    color: '#FFFFFF',
+  },
+  verifyArrowIcon: {
+    marginLeft: 4,
+  },
+  verifiedBannerIcon: {
+    marginRight: 10,
   },
   verifiedPillText: {
     fontSize: 11,
@@ -648,6 +662,8 @@ const styles = StyleSheet.create({
   verifiedBanner: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#E8F5E9',
+    borderColor: '#A5D6A7',
     borderWidth: 1,
     padding: 12,
     marginBottom: 16,

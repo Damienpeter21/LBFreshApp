@@ -326,7 +326,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
           <TouchableOpacity
             onPress={() => toggleWishlist(product)}
             activeOpacity={0.7}
-            style={{ padding: 4 }}
+            style={styles.wishlistHeaderBtn}
           >
             <Ionicons
               name={isFavorite ? 'heart' : 'heart-outline'}
@@ -367,7 +367,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
                   <Ionicons name={categoryIcon} size={64} color={colors.primary} />
                 </View>
                 <View style={[styles.verifiedPill, { backgroundColor: colors.primaryVariant }]}>
-                  <Ionicons name="shield-checkmark" size={12} color={colors.secondary} style={{ marginRight: 4 }} />
+                  <Ionicons name="shield-checkmark" size={12} color={colors.secondary} style={styles.verifiedIcon} />
                   <Text style={[styles.verifiedPillText, { color: colors.onPrimary }]}>
                     LBFresh 100% Quality Guaranteed
                   </Text>
@@ -377,8 +377,8 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
           />
 
           {discount > 0 && (
-            <View style={[styles.discountBadge, { backgroundColor: '#DC2626' }]}>
-              <Text style={[styles.discountBadgeText, { color: '#FFFFFF' }]}>
+            <View style={styles.discountBadge}>
+              <Text style={styles.discountBadgeText}>
                 {discount}% OFF
               </Text>
             </View>
@@ -397,7 +397,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
             </View>
 
             <View style={styles.deliveryBadge}>
-              <Ionicons name="flash" size={13} color={colors.secondary} style={{ marginRight: 3 }} />
+              <Ionicons name="flash" size={13} color={colors.secondary} style={styles.deliveryBadgeIcon} />
               <Text style={[styles.deliveryInfo, { color: colors.primary }]}>
                 {deliveryTime}
               </Text>
@@ -416,14 +416,14 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
             </Text>
             {overallRatingScore > 0 ? (
               <View style={[styles.ratingBadge, { backgroundColor: colors.surfaceVariant, borderColor: colors.warning }]}>
-                <Ionicons name="star" size={12} color={colors.warning} style={{ marginRight: 3 }} />
+                <Ionicons name="star" size={12} color={colors.warning} style={styles.deliveryBadgeIcon} />
                 <Text style={[styles.ratingText, { color: colors.textPrimary }]}>
                   {overallRatingScore.toFixed(1)} ({reviewsCount})
                 </Text>
               </View>
             ) : (
               <View style={[styles.ratingBadge, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
-                <Ionicons name="sparkles-outline" size={12} color={colors.primary} style={{ marginRight: 3 }} />
+                <Ionicons name="sparkles-outline" size={12} color={colors.primary} style={styles.deliveryBadgeIcon} />
                 <Text style={[styles.ratingText, { color: colors.textSecondary }]}>
                   New
                 </Text>
@@ -463,13 +463,13 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
           {/* Customer Reviews Section (Postman: "All my rationgs" & "Customer Add Ratings") */}
           <View style={styles.reviewsHeaderRow}>
             <View>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 2 }]}>
+              <Text style={[styles.sectionTitle, styles.reviewsSectionHeading, { color: colors.textPrimary }]}>
                 Customer Ratings & Reviews
               </Text>
               <View style={styles.overallRatingRow}>
                 {overallRatingScore > 0 ? (
                   <>
-                    <Ionicons name="star" size={15} color={colors.warning} style={{ marginRight: 4 }} />
+                    <Ionicons name="star" size={15} color={colors.warning} style={styles.verifiedIcon} />
                     <Text style={[styles.overallRatingVal, { color: colors.textPrimary }]}>
                       {overallRatingScore.toFixed(1)}
                     </Text>
@@ -491,7 +491,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
                     </Text>
                   </>
                 ) : (
-                  <Text style={[styles.overallRatingSub, { color: colors.textSecondary, marginLeft: 0 }]}>
+                  <Text style={[styles.overallRatingSub, styles.noMarginLeft, { color: colors.textSecondary }]}>
                     No ratings yet • Be the first to rate!
                   </Text>
                 )}
@@ -509,7 +509,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
               }}
               style={[styles.writeReviewBtn, { borderColor: colors.primary, backgroundColor: `${colors.primary}10` }]}
             >
-              <Ionicons name="create-outline" size={14} color={colors.primary} style={{ marginRight: 4 }} />
+              <Ionicons name="create-outline" size={14} color={colors.primary} style={styles.verifiedIcon} />
               <Text style={[styles.writeReviewBtnText, { color: colors.primary }]}>
                 Write Review
               </Text>
@@ -517,7 +517,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
           </View>
 
           {loadingReviews ? (
-            <View style={{ gap: 10, marginVertical: 10 }}>
+            <View style={styles.reviewsSkeletonList}>
               {[1, 2].map(i => (
                 <View
                   key={`rev_skel_${i}`}
@@ -530,12 +530,12 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
                     },
                   ]}
                 >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}>
-                    <Skeleton width={42} height={20} borderRadius={6} style={{ marginRight: 8 }} />
-                    <Skeleton width={70} height={20} borderRadius={10} style={{ marginRight: 10 }} />
+                  <View style={styles.reviewSkelTopRow}>
+                    <Skeleton width={42} height={20} borderRadius={6} style={styles.skelMr8} />
+                    <Skeleton width={70} height={20} borderRadius={10} style={styles.skelMr10} />
                     <Skeleton width={110} height={14} borderRadius={4} />
                   </View>
-                  <Skeleton width="90%" height={14} borderRadius={4} style={{ marginBottom: 6 }} />
+                  <Skeleton width="90%" height={14} borderRadius={4} style={styles.skelMb6} />
                   <Skeleton width="65%" height={14} borderRadius={4} />
                 </View>
               ))}
@@ -564,7 +564,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
                   >
                     <View style={styles.reviewItemTop}>
                       <View style={[styles.starBadge, { backgroundColor: ratingMeta.color }]}>
-                        <Text style={[styles.starBadgeText, { color: '#FFFFFF' }]}>
+                        <Text style={styles.starBadgeText}>
                           {revRating} ★
                         </Text>
                       </View>
@@ -582,7 +582,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
                           name={ratingMeta.icon as any}
                           size={11}
                           color={ratingMeta.color}
-                          style={{ marginRight: 3 }}
+                          style={styles.deliveryBadgeIcon}
                         />
                         <Text style={[styles.ratingStatusPillText, { color: ratingMeta.color }]}>
                           {ratingMeta.status.toUpperCase()}
@@ -594,7 +594,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
                       </Text>
 
                       <View style={styles.verifiedBuyerTag}>
-                        <Ionicons name="checkmark-circle" size={12} color={colors.primary} style={{ marginRight: 2 }} />
+                        <Ionicons name="checkmark-circle" size={12} color={colors.primary} style={styles.verifiedBuyerIcon} />
                         <Text style={[styles.verifiedBuyerText, { color: colors.primary }]}>Verified</Text>
                       </View>
                     </View>
@@ -616,19 +616,19 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
           {/* Trust Guarantees */}
           <View style={styles.featuresWrapper}>
             <View style={styles.featureRow}>
-              <Ionicons name="shield-checkmark" size={18} color={colors.primary} style={{ marginRight: 8 }} />
+              <Ionicons name="shield-checkmark" size={18} color={colors.primary} style={styles.featureIcon} />
               <Text style={[styles.featureText, { color: colors.textSecondary }]}>
                 100% Genuine & Verified Product Quality
               </Text>
             </View>
             <View style={styles.featureRow}>
-              <Ionicons name="flash" size={18} color={colors.secondary} style={{ marginRight: 8 }} />
+              <Ionicons name="flash" size={18} color={colors.secondary} style={styles.featureIcon} />
               <Text style={[styles.featureText, { color: colors.textSecondary }]}>
                 Express Delivery with Live Order Tracking
               </Text>
             </View>
             <View style={styles.featureRow}>
-              <Ionicons name="repeat" size={18} color={colors.primary} style={{ marginRight: 8 }} />
+              <Ionicons name="repeat" size={18} color={colors.primary} style={styles.featureIcon} />
               <Text style={[styles.featureText, { color: colors.textSecondary }]}>
                 Hassle-free 7 Days Easy Returns & Replacement
               </Text>
@@ -674,7 +674,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
                 <TouchableOpacity
                   key={star}
                   onPress={() => setNewRating(star)}
-                  style={{ padding: 6 }}
+                  style={styles.starBtn}
                 >
                   <Ionicons
                     name={star <= newRating ? 'star' : 'star-outline'}
@@ -719,10 +719,10 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
               disabled={submittingReview || !newReviewText.trim()}
               style={[
                 styles.submitReviewBtn,
+                (submittingReview || !newReviewText.trim()) && styles.submitDisabled,
                 {
                   backgroundColor: colors.primary,
                   borderRadius: borderRadius.md,
-                  opacity: submittingReview || !newReviewText.trim() ? 0.6 : 1,
                 },
               ]}
             >
@@ -742,11 +742,11 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
       <View
         style={[
           styles.bottomBar,
+          styles.bottomBarPadTop,
           {
             backgroundColor: colors.surface,
             borderTopColor: colors.border,
             paddingHorizontal: spacing.md,
-            paddingTop: 12,
             paddingBottom: Math.max(insets.bottom, 14),
           },
         ]}
@@ -763,9 +763,9 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
             }}
             style={[
               styles.cartActionButton,
+              styles.cartActionBorder,
               {
                 borderColor: colors.primary,
-                borderWidth: 1.5,
                 borderRadius: borderRadius.md,
                 backgroundColor: colors.surface,
               },
@@ -901,11 +901,13 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 16,
     left: 16,
+    backgroundColor: '#DC2626',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
   },
   discountBadgeText: {
+    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '800',
   },
@@ -1130,6 +1132,7 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   starBadgeText: {
+    color: '#FFFFFF',
     fontSize: 10.5,
     fontWeight: '800',
   },
@@ -1232,5 +1235,56 @@ const styles = StyleSheet.create({
   submitReviewBtnText: {
     fontSize: 14,
     fontWeight: '800',
+  },
+  wishlistHeaderBtn: {
+    padding: 4,
+  },
+  verifiedIcon: {
+    marginRight: 4,
+  },
+  deliveryBadgeIcon: {
+    marginRight: 3,
+  },
+  reviewsSectionHeading: {
+    marginBottom: 2,
+  },
+  noMarginLeft: {
+    marginLeft: 0,
+  },
+  reviewsSkeletonList: {
+    gap: 10,
+    marginVertical: 10,
+  },
+  reviewSkelTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  skelMr8: {
+    marginRight: 8,
+  },
+  skelMr10: {
+    marginRight: 10,
+  },
+  skelMb6: {
+    marginBottom: 6,
+  },
+  verifiedBuyerIcon: {
+    marginRight: 2,
+  },
+  featureIcon: {
+    marginRight: 8,
+  },
+  starBtn: {
+    padding: 6,
+  },
+  submitDisabled: {
+    opacity: 0.6,
+  },
+  bottomBarPadTop: {
+    paddingTop: 12,
+  },
+  cartActionBorder: {
+    borderWidth: 1.5,
   },
 });

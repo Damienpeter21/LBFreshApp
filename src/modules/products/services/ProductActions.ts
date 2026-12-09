@@ -264,7 +264,7 @@ export const getProductDetails = async (
     if (Array.isArray(varRes?.result) && varRes.result.length > 0) {
       return varRes;
     }
-  } catch (_) {}
+  } catch {}
 
   return callOdooRpc(
     'product.template',

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Linking,
   Modal,
   Platform,
   RefreshControl,
@@ -55,9 +54,9 @@ const OrderItemRow: React.FC<OrderItemRowProps> = ({ item, isLast, colors, borde
     <View
       style={[
         itemRowStyles.itemRow,
+        !isLast && itemRowStyles.itemRowDivider,
         {
           borderBottomColor: colors.divider,
-          borderBottomWidth: isLast ? 0 : 1,
         },
       ]}
     >
@@ -117,6 +116,9 @@ const itemRowStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 12,
+  },
+  itemRowDivider: {
+    borderBottomWidth: 1,
   },
   productImage: {
     width: 52,
@@ -217,6 +219,8 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const isMountedRef = useRef(true);
   const isFetchingRef = useRef(false);
+  const orderOtpRef = useRef(order.deliveryOtp);
+  orderOtpRef.current = order.deliveryOtp;
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -260,7 +264,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
       }
 
       // Resolve driver or carrier info
-      let partner: any = undefined;
+      let partner: any;
       if (picking?.delivery_driver_id) {
         const driverName = Array.isArray(picking.delivery_driver_id)
           ? picking.delivery_driver_id[1]
@@ -340,7 +344,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
       if (!isMountedRef.current) return;
 
       // Parse delivery fee
-      let fee: number | undefined = undefined;
+      let fee: number | undefined;
       const feeLines = Array.isArray(feeRes?.result) ? feeRes.result : Array.isArray(feeRes) ? feeRes : [];
       if (feeLines.length > 0) {
         const val = Number(
@@ -356,7 +360,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
       let resolvedOtp: string | undefined =
         getValidOtpString(picking?.delivery_otp) ||
         getValidOtpString(details?.delivery_otp) ||
-        getValidOtpString(order.deliveryOtp) ||
+        getValidOtpString(orderOtpRef.current) ||
         getValidOtpString(initialOrder.deliveryOtp);
 
       // If this is an active order (not cancelled or delivered) and picking exists without an OTP,
@@ -421,7 +425,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
         setRefreshing(false);
       }
     }
-  }, [initialOrder?.id, initialOrder?.status]);
+  }, [initialOrder?.id, initialOrder?.status, initialOrder?.deliveryOtp]);
 
   // 1. Initial live order fetch
   useEffect(() => {
@@ -676,7 +680,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
         const minutesStr = mins < 10 ? `0${mins}` : `${mins}`;
         return `${hours}:${minutesStr} ${ampm}`;
       }
-    } catch (_) {}
+    } catch {}
     return '';
   };
 
@@ -732,7 +736,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
         onBack={onBack}
         rightAction={
           loadingDetails ? (
-            <ActivityIndicator size="small" color={colors.primary} style={{ marginRight: 6 }} />
+            <ActivityIndicator size="small" color={colors.primary} style={styles.headerSpinner} />
           ) : undefined
         }
       />
@@ -758,8 +762,8 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
           >
             <View style={styles.statusHeroTop}>
               <Skeleton width={48} height={48} borderRadius={24} />
-              <View style={{ flex: 1, marginLeft: 14 }}>
-                <Skeleton width="60%" height={18} borderRadius={4} style={{ marginBottom: 8 }} />
+              <View style={styles.heroTextCol}>
+                <Skeleton width="60%" height={18} borderRadius={4} style={styles.skelMb8} />
                 <Skeleton width="85%" height={13} borderRadius={4} />
               </View>
             </View>
@@ -769,19 +773,19 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
           <View
             style={[
               styles.sectionCard,
+              styles.skelTimelineCard,
               {
                 backgroundColor: colors.card,
                 borderColor: colors.border,
                 borderRadius: borderRadius.xl,
-                paddingVertical: 18,
               },
             ]}
           >
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 }}>
+            <View style={styles.skelTimelineRow}>
               {[1, 2, 3, 4].map(s => (
-                <View key={s} style={{ alignItems: 'center', width: 68 }}>
-                  <Skeleton width={32} height={32} borderRadius={16} style={{ marginBottom: 8 }} />
-                  <Skeleton width={50} height={12} borderRadius={4} style={{ marginBottom: 4 }} />
+                <View key={s} style={styles.skelTimelineItem}>
+                  <Skeleton width={32} height={32} borderRadius={16} style={styles.skelMb8} />
+                  <Skeleton width={50} height={12} borderRadius={4} style={styles.skelMb4} />
                   <Skeleton width={36} height={10} borderRadius={4} />
                 </View>
               ))}
@@ -799,21 +803,19 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
               },
             ]}
           >
-            <Skeleton width={130} height={18} borderRadius={4} style={{ marginBottom: 16 }} />
+            <Skeleton width={130} height={18} borderRadius={4} style={styles.skelMb16} />
             {[1, 2].map(i => (
               <View
                 key={i}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  paddingVertical: 12,
-                  borderBottomWidth: i === 1 ? 1 : 0,
-                  borderBottomColor: colors.divider,
-                }}
+                style={[
+                  styles.skelOrderItemRow,
+                  i === 1 && styles.skelOrderItemDivider,
+                  { borderBottomColor: colors.divider },
+                ]}
               >
-                <Skeleton width={52} height={52} borderRadius={borderRadius.md} style={{ marginRight: 12 }} />
-                <View style={{ flex: 1 }}>
-                  <Skeleton width="70%" height={15} borderRadius={4} style={{ marginBottom: 6 }} />
+                <Skeleton width={52} height={52} borderRadius={borderRadius.md} style={styles.skelMr12} />
+                <View style={styles.flexOne}>
+                  <Skeleton width="70%" height={15} borderRadius={4} style={styles.skelMb6} />
                   <Skeleton width="40%" height={12} borderRadius={4} />
                 </View>
                 <Skeleton width={50} height={16} borderRadius={4} />
@@ -832,17 +834,17 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
               },
             ]}
           >
-            <Skeleton width={140} height={18} borderRadius={4} style={{ marginBottom: 16 }} />
-            <View style={{ gap: 10 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Skeleton width={140} height={18} borderRadius={4} style={styles.skelMb16} />
+            <View style={styles.skelBillGap}>
+              <View style={styles.skelBillRow}>
                 <Skeleton width={90} height={14} borderRadius={4} />
                 <Skeleton width={50} height={14} borderRadius={4} />
               </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <View style={styles.skelBillRow}>
                 <Skeleton width={80} height={14} borderRadius={4} />
                 <Skeleton width={40} height={14} borderRadius={4} />
               </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.divider }}>
+              <View style={[styles.skelBillTotalRow, { borderTopColor: colors.divider }]}>
                 <Skeleton width={100} height={16} borderRadius={4} />
                 <Skeleton width={65} height={16} borderRadius={4} />
               </View>
@@ -888,7 +890,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
             >
               <Ionicons name={statusConfig.icon} size={22} color="#FFFFFF" />
             </View>
-            <View style={{ flex: 1, marginLeft: 14 }}>
+            <View style={styles.heroTextCol}>
               <View style={styles.statusBadgePill}>
                 <Text style={[styles.statusHeroTitle, { color: statusConfig.color }]}>
                   {statusConfig.title}
@@ -919,9 +921,8 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
           <View
             style={[
               styles.compactOtpCard,
+              isDark ? styles.otpCardDark : styles.otpCardLight,
               {
-                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.1)' : '#F0FDF4',
-                borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#BBF7D0',
                 borderRadius: borderRadius.lg,
               },
             ]}
@@ -930,12 +931,12 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
               <View
                 style={[
                   styles.compactOtpIconCircle,
-                  { backgroundColor: isDark ? 'rgba(34, 197, 94, 0.2)' : '#DCFCE7' },
+                  isDark ? styles.otpIconDark : styles.otpIconLight,
                 ]}
               >
                 <Ionicons name="key" size={15} color="#16A34A" />
               </View>
-              <View style={{ marginLeft: 10, flex: 1 }}>
+              <View style={styles.otpTextCol}>
                 <Text style={[styles.compactOtpTitle, { color: colors.textPrimary }]}>
                   {order.status === 'delivered' ? 'Delivery Verified' : 'Delivery OTP'}
                 </Text>
@@ -950,13 +951,13 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
             <View
               style={[
                 styles.compactOtpBadge,
+                isDark ? styles.otpBadgeDark : styles.otpBadgeLight,
                 {
                   backgroundColor: colors.surface,
-                  borderColor: isDark ? 'rgba(34, 197, 94, 0.5)' : '#86EFAC',
                 },
               ]}
             >
-              <Text style={[styles.compactOtpCode, { color: isDark ? '#4ADE80' : '#15803D' }]}>
+              <Text style={[styles.compactOtpCode, isDark ? styles.otpCodeDark : styles.otpCodeLight]}>
                 {String(activeOtp).trim()}
               </Text>
             </View>
@@ -1025,13 +1026,13 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
                     <Text
                       style={[
                         styles.stepLabel,
+                        isCurrent ? styles.stepLabelCurrent : styles.stepLabelDefault,
                         {
                           color: isCurrent
                             ? colors.primary
                             : isCompleted
                             ? colors.textPrimary
                             : colors.textTertiary,
-                          fontWeight: isCurrent ? '800' : '600',
                         },
                       ]}
                     >
@@ -1063,27 +1064,24 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
             ]}
           >
             <View style={styles.deliveryMethodHeaderRow}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 0 }]}>
+              <Text style={[styles.sectionTitle, styles.noBottomMargin, { color: colors.textPrimary }]}>
                 Delivery Method
               </Text>
               {order.deliveryFee !== undefined && (
                 <View
                   style={[
                     styles.methodFeeBadge,
-                    {
-                      backgroundColor:
-                        order.deliveryFee > 0
-                          ? isDark
-                            ? 'rgba(59, 130, 246, 0.15)'
-                            : '#EFF6FF'
-                          : '#DCFCE7',
-                    },
+                    order.deliveryFee > 0
+                      ? isDark
+                        ? styles.expressFeeBgDark
+                        : styles.expressFeeBgLight
+                      : styles.freeFeeBg,
                   ]}
                 >
                   <Text
                     style={[
                       styles.methodFeeBadgeText,
-                      { color: order.deliveryFee > 0 ? '#2563EB' : '#16A34A' },
+                      order.deliveryFee > 0 ? styles.expressFeeText : styles.freeFeeText,
                     ]}
                   >
                     {order.deliveryFee > 0
@@ -1124,7 +1122,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
         >
           <View style={styles.itemsHeaderRow}>
             <View>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 0 }]}>
+              <Text style={[styles.sectionTitle, styles.noBottomMargin, { color: colors.textPrimary }]}>
                 Items in this Order
               </Text>
               <Text style={[styles.itemsCountSubtitle, { color: colors.textSecondary }]}>
@@ -1164,8 +1162,8 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
           ]}
         >
           <View style={styles.billHeaderRow}>
-            <Ionicons name="receipt-outline" size={18} color={colors.primary} style={{ marginRight: 6 }} />
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 0 }]}>
+            <Ionicons name="receipt-outline" size={18} color={colors.primary} style={styles.billHeaderIcon} />
+            <Text style={[styles.sectionTitle, styles.noBottomMargin, { color: colors.textPrimary }]}>
               Bill & Payment Summary
             </Text>
           </View>
@@ -1182,10 +1180,10 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
 
             {order.savings > 0 && (
               <View style={styles.billRow}>
-                <Text style={[styles.billLabel, { color: '#16A34A' }]}>
+                <Text style={[styles.billLabel, styles.freeFeeText]}>
                   Discounts & Offers
                 </Text>
-                <Text style={[styles.billValue, { color: '#16A34A', fontWeight: '700' }]}>
+                <Text style={[styles.billValue, styles.discountValueText]}>
                   - ₹{order.savings.toFixed(2).replace(/\.00$/, '')}
                 </Text>
               </View>
@@ -1199,31 +1197,25 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
                 <View
                   style={[
                     styles.deliveryFeeBadge,
-                    {
-                      backgroundColor:
-                        order.deliveryFee && order.deliveryFee > 0
-                          ? isDark
-                            ? 'rgba(59, 130, 246, 0.15)'
-                            : '#EFF6FF'
-                          : '#DCFCE7',
-                    },
+                    order.deliveryFee && order.deliveryFee > 0
+                      ? isDark
+                        ? styles.expressFeeBgDark
+                        : styles.expressFeeBgLight
+                      : styles.freeFeeBg,
                   ]}
                 >
                   <Ionicons
                     name="bicycle-outline"
                     size={11}
                     color={order.deliveryFee && order.deliveryFee > 0 ? '#2563EB' : '#16A34A'}
-                    style={{ marginRight: 3 }}
+                    style={styles.expressBikeIcon}
                   />
                   <Text
                     style={[
                       styles.deliveryFeeBadgeText,
-                      {
-                        color:
-                          order.deliveryFee && order.deliveryFee > 0
-                            ? '#2563EB'
-                            : '#16A34A',
-                      },
+                      order.deliveryFee && order.deliveryFee > 0
+                        ? styles.expressFeeText
+                        : styles.freeFeeText,
                     ]}
                   >
                     15 Mins Express
@@ -1231,7 +1223,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
                 </View>
               </View>
               {order.deliveryFee && order.deliveryFee > 0 ? (
-                <Text style={[styles.billValue, { color: colors.textPrimary, fontWeight: '700' }]}>
+                <Text style={[styles.billValue, styles.billValueBold, { color: colors.textPrimary }]}>
                   ₹{order.deliveryFee.toFixed(2).replace(/\.00$/, '')}
                 </Text>
               ) : (
@@ -1288,7 +1280,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
             <View style={[styles.addressPinCircle, { backgroundColor: colors.surfaceVariant }]}>
               <Ionicons name="location" size={18} color={colors.primary} />
             </View>
-            <View style={{ flex: 1, marginLeft: 12 }}>
+            <View style={styles.addressDetailsCol}>
               <Text style={[styles.addressFullText, { color: colors.textPrimary }]}>
                 {order.deliveryAddress}
               </Text>
@@ -1327,15 +1319,19 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
           <View
             style={[
               styles.inTransitNoticeCard,
+              isDark ? styles.inTransitCardDark : styles.inTransitCardLight,
               {
-                backgroundColor: isDark ? 'rgba(2, 132, 199, 0.1)' : '#F0F9FF',
-                borderColor: isDark ? 'rgba(2, 132, 199, 0.25)' : '#BAE6FD',
                 borderRadius: borderRadius.lg,
               },
             ]}
           >
             <Ionicons name="information-circle" size={18} color="#0284C7" />
-            <Text style={[styles.inTransitNoticeText, { color: isDark ? '#7DD3FC' : '#0369A1' }]}>
+            <Text
+              style={[
+                styles.inTransitNoticeText,
+                isDark ? styles.inTransitTextDark : styles.inTransitTextLight,
+              ]}
+            >
               Order is out for delivery and cannot be cancelled at this stage.
             </Text>
           </View>
@@ -1367,7 +1363,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
           >
             {/* Modal Header */}
             <View style={styles.modalHeader}>
-              <View style={{ flex: 1, marginRight: 10 }}>
+              <View style={styles.modalHeaderTextCol}>
                 <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
                   Cancel Order
                 </Text>
@@ -1383,7 +1379,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 style={[
                   styles.modalCloseBtn,
-                  { backgroundColor: isDark ? '#2D3748' : '#F1F5F9' },
+                  isDark ? styles.modalCloseDark : styles.modalCloseLight,
                 ]}
               >
                 <Ionicons name="close" size={20} color={colors.textPrimary} />
@@ -1393,7 +1389,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
             <ScrollView
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              style={{ maxHeight: 380 }}
+              style={styles.reasonsScroll}
             >
               <Text style={[styles.reasonPrompt, { color: colors.textSecondary }]}>
                 Please choose a reason for cancellation (required):
@@ -1444,9 +1440,9 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
                     <Text
                       style={[
                         styles.reasonText,
+                        isSelected ? styles.reasonTextSelected : styles.reasonTextDefault,
                         {
                           color: isSelected ? colors.textPrimary : colors.textSecondary,
-                          fontWeight: isSelected ? '700' : '500',
                         },
                       ]}
                     >
@@ -1460,13 +1456,13 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
               {isOtherReason && (
                 <View style={styles.customInputContainer}>
                   <Text style={[styles.customInputLabel, { color: colors.textPrimary }]}>
-                    Specify your reason <Text style={{ color: '#DC2626' }}>*</Text>
+                    Specify your reason <Text style={styles.requiredAsterisk}>*</Text>
                   </Text>
                   <TextInput
                     style={[
                       styles.customReasonInput,
+                      isDark ? styles.customReasonDark : styles.customReasonLight,
                       {
-                        backgroundColor: isDark ? '#1E293B' : '#FFFFFF',
                         color: colors.textPrimary,
                         borderColor:
                           customReasonText.trim().length >= 4
@@ -1487,12 +1483,9 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
                   <Text
                     style={[
                       styles.inputCharCount,
-                      {
-                        color:
-                          customReasonText.trim().length >= 4
-                            ? colors.textSecondary
-                            : '#DC2626',
-                      },
+                      customReasonText.trim().length >= 4
+                        ? { color: colors.textSecondary }
+                        : styles.charCountWarning,
                     ]}
                   >
                     {customReasonText.trim().length < 4
@@ -1506,10 +1499,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
               <View
                 style={[
                   styles.cancelNoticeBox,
-                  {
-                    backgroundColor: isDark ? '#3E1F1F' : '#FEF2F2',
-                    borderColor: '#FCA5A5',
-                  },
+                  isDark ? styles.cancelNoticeDark : styles.cancelNoticeLight,
                 ]}
               >
                 <Ionicons name="alert-circle-outline" size={17} color="#DC2626" />
@@ -1527,8 +1517,8 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
                 disabled={cancelling}
                 style={[
                   styles.modalCancelBtn,
+                  isDark ? styles.modalCancelDark : styles.modalCancelLight,
                   {
-                    borderColor: isDark ? '#4A5568' : '#CBD5E1',
                     borderRadius: borderRadius.md,
                   },
                 ]}
@@ -1544,9 +1534,11 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
                 disabled={!isReasonValid || cancelling}
                 style={[
                   styles.modalConfirmBtn,
+                  isReasonValid && !cancelling
+                    ? styles.modalConfirmEnabled
+                    : styles.modalConfirmDisabled,
                   {
                     borderRadius: borderRadius.md,
-                    backgroundColor: isReasonValid && !cancelling ? '#DC2626' : '#FCA5A5',
                   },
                 ]}
               >
@@ -1803,6 +1795,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 12,
+  },
+  itemRowDivider: {
+    borderBottomWidth: 1,
   },
   productImage: {
     width: 48,
@@ -2195,5 +2190,199 @@ const styles = StyleSheet.create({
     fontSize: 15.5,
     fontWeight: '900',
     letterSpacing: 2.5,
+  },
+  headerSpinner: {
+    marginRight: 6,
+  },
+  heroTextCol: {
+    flex: 1,
+    marginLeft: 14,
+  },
+  flexOne: {
+    flex: 1,
+  },
+  skelMb4: {
+    marginBottom: 4,
+  },
+  skelMb6: {
+    marginBottom: 6,
+  },
+  skelMb8: {
+    marginBottom: 8,
+  },
+  skelMb16: {
+    marginBottom: 16,
+  },
+  skelMr12: {
+    marginRight: 12,
+  },
+  skelTimelineCard: {
+    paddingVertical: 18,
+  },
+  skelTimelineRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+  },
+  skelTimelineItem: {
+    alignItems: 'center',
+    width: 68,
+  },
+  skelOrderItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+  },
+  skelOrderItemDivider: {
+    borderBottomWidth: 1,
+  },
+  skelBillGap: {
+    gap: 10,
+  },
+  skelBillRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  skelBillTotalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingTop: 8,
+    borderTopWidth: 1,
+  },
+  otpCardDark: {
+    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    borderColor: 'rgba(16, 185, 129, 0.3)',
+  },
+  otpCardLight: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#BBF7D0',
+  },
+  otpIconDark: {
+    backgroundColor: 'rgba(34, 197, 94, 0.2)',
+  },
+  otpIconLight: {
+    backgroundColor: '#DCFCE7',
+  },
+  otpTextCol: {
+    marginLeft: 10,
+    flex: 1,
+  },
+  otpBadgeDark: {
+    borderColor: 'rgba(34, 197, 94, 0.5)',
+  },
+  otpBadgeLight: {
+    borderColor: '#86EFAC',
+  },
+  otpCodeDark: {
+    color: '#4ADE80',
+  },
+  otpCodeLight: {
+    color: '#15803D',
+  },
+  stepLabelCurrent: {
+    fontWeight: '800',
+  },
+  stepLabelDefault: {
+    fontWeight: '600',
+  },
+  noBottomMargin: {
+    marginBottom: 0,
+  },
+  expressFeeBgDark: {
+    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+  },
+  expressFeeBgLight: {
+    backgroundColor: '#EFF6FF',
+  },
+  freeFeeBg: {
+    backgroundColor: '#DCFCE7',
+  },
+  expressFeeText: {
+    color: '#2563EB',
+  },
+  freeFeeText: {
+    color: '#16A34A',
+  },
+  billHeaderIcon: {
+    marginRight: 6,
+  },
+  discountValueText: {
+    color: '#16A34A',
+    fontWeight: '700',
+  },
+  expressBikeIcon: {
+    marginRight: 3,
+  },
+  billValueBold: {
+    fontWeight: '700',
+  },
+  addressDetailsCol: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  inTransitCardDark: {
+    backgroundColor: 'rgba(2, 132, 199, 0.1)',
+    borderColor: 'rgba(2, 132, 199, 0.25)',
+  },
+  inTransitCardLight: {
+    backgroundColor: '#F0F9FF',
+    borderColor: '#BAE6FD',
+  },
+  inTransitTextDark: {
+    color: '#7DD3FC',
+  },
+  inTransitTextLight: {
+    color: '#0369A1',
+  },
+  modalHeaderTextCol: {
+    flex: 1,
+    marginRight: 10,
+  },
+  modalCloseDark: {
+    backgroundColor: '#2D3748',
+  },
+  modalCloseLight: {
+    backgroundColor: '#F1F5F9',
+  },
+  reasonsScroll: {
+    maxHeight: 380,
+  },
+  reasonTextSelected: {
+    fontWeight: '700',
+  },
+  reasonTextDefault: {
+    fontWeight: '500',
+  },
+  requiredAsterisk: {
+    color: '#DC2626',
+  },
+  customReasonDark: {
+    backgroundColor: '#1E293B',
+  },
+  customReasonLight: {
+    backgroundColor: '#FFFFFF',
+  },
+  charCountWarning: {
+    color: '#DC2626',
+  },
+  cancelNoticeDark: {
+    backgroundColor: '#3E1F1F',
+    borderColor: '#FCA5A5',
+  },
+  cancelNoticeLight: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FCA5A5',
+  },
+  modalCancelDark: {
+    borderColor: '#4A5568',
+  },
+  modalCancelLight: {
+    borderColor: '#CBD5E1',
+  },
+  modalConfirmEnabled: {
+    backgroundColor: '#DC2626',
+  },
+  modalConfirmDisabled: {
+    backgroundColor: '#FCA5A5',
   },
 });

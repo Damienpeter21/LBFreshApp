@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Keyboard,
   Modal,
-  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -53,7 +52,7 @@ export const InteractiveMapPickerModal: React.FC<InteractiveMapPickerModalProps>
   onSelectLocation,
 }) => {
   const insets = useSafeAreaInsets();
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const mapRef = useRef<InteractiveGoogleMapRef>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -76,14 +75,6 @@ export const InteractiveMapPickerModal: React.FC<InteractiveMapPickerModalProps>
   const [mapType, setMapType] = useState<'roadmap' | 'satellite'>('roadmap');
 
   const geocodeDebounceTimer = useRef<any>(null);
-
-  // Sync initial location when modal opens
-  useEffect(() => {
-    if (visible && initialLocation?.latitude && initialLocation?.longitude) {
-      setSelectedCoords(initialLocation);
-      reverseGeocode(initialLocation.latitude, initialLocation.longitude);
-    }
-  }, [visible, initialLocation?.latitude, initialLocation?.longitude]);
 
   // Reverse Geocoding helper
   const reverseGeocode = useCallback(async (lat: number, lon: number) => {
@@ -111,6 +102,17 @@ export const InteractiveMapPickerModal: React.FC<InteractiveMapPickerModalProps>
       setIsGeocoding(false);
     }
   }, []);
+
+  const initialLat = initialLocation?.latitude;
+  const initialLng = initialLocation?.longitude;
+
+  // Sync initial location when modal opens
+  useEffect(() => {
+    if (visible && initialLat && initialLng) {
+      setSelectedCoords({ latitude: initialLat, longitude: initialLng });
+      reverseGeocode(initialLat, initialLng);
+    }
+  }, [visible, initialLat, initialLng, reverseGeocode]);
 
   // Called whenever coordinates change through panning, dragging, or tapping
   const handleLocationChange = useCallback(
@@ -249,7 +251,6 @@ export const InteractiveMapPickerModal: React.FC<InteractiveMapPickerModalProps>
               {
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
-                shadowColor: '#000',
               },
             ]}
           >
@@ -327,7 +328,8 @@ export const InteractiveMapPickerModal: React.FC<InteractiveMapPickerModalProps>
             disabled={isLocating}
             style={[
               styles.floatingCircleBtn,
-              { backgroundColor: colors.surface, borderColor: colors.border, marginTop: 10 },
+              styles.recenterBtn,
+              { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
             {isLocating ? (
@@ -352,7 +354,7 @@ export const InteractiveMapPickerModal: React.FC<InteractiveMapPickerModalProps>
           {/* Selected Location Pill & Tip */}
           <View style={styles.dockHeaderRow}>
             <View style={[styles.badgePill, { backgroundColor: `${colors.primary}15` }]}>
-              <View style={[styles.statusDot, { backgroundColor: '#10B981' }]} />
+              <View style={styles.statusDot} />
               <Text style={[styles.badgePillText, { color: colors.primary }]}>
                 DELIVERY PIN LOCATION
               </Text>
@@ -360,7 +362,7 @@ export const InteractiveMapPickerModal: React.FC<InteractiveMapPickerModalProps>
 
             {isGeocoding && (
               <View style={styles.geocodingIndicator}>
-                <ActivityIndicator size="small" color={colors.primary} style={{ marginRight: 6 }} />
+                <ActivityIndicator size="small" color={colors.primary} style={styles.geocodingSpinner} />
                 <Text style={[styles.geocodingText, { color: colors.textSecondary }]}>
                   Resolving...
                 </Text>
@@ -401,7 +403,7 @@ export const InteractiveMapPickerModal: React.FC<InteractiveMapPickerModalProps>
             onPress={handleConfirm}
             style={[styles.confirmBtn, { backgroundColor: colors.primary }]}
           >
-            <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" style={{ marginRight: 8 }} />
+            <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" style={styles.confirmBtnIcon} />
             <Text style={styles.confirmBtnText}>Select Location & Auto-Fill</Text>
           </TouchableOpacity>
         </View>
@@ -430,9 +432,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     height: 52,
     elevation: 8,
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.18,
     shadowRadius: 8,
+  },
+  recenterBtn: {
+    marginTop: 10,
+  },
+  geocodingSpinner: {
+    marginRight: 6,
+  },
+  confirmBtnIcon: {
+    marginRight: 8,
   },
   backButton: {
     width: 36,
@@ -512,6 +524,7 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
+    backgroundColor: '#10B981',
     marginRight: 6,
   },
   badgePillText: {

@@ -189,7 +189,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
             name={statusConfig.icon}
             size={13}
             color={statusConfig.color}
-            style={{ marginRight: 5 }}
+            style={styles.statusIcon}
           />
           <Text style={[styles.statusText, { color: statusConfig.color }]}>
             {statusConfig.label}
@@ -308,7 +308,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
                 name="location-sharp"
                 size={12}
                 color={colors.primary}
-                style={{ marginTop: 2, marginRight: 4 }}
+                style={styles.addressPinIcon}
               />
               <Text
                 style={[styles.addressLine, { color: colors.textSecondary }]}
@@ -440,7 +440,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
                 name="location-sharp"
                 size={12}
                 color={colors.primary}
-                style={{ marginTop: 2, marginRight: 4 }}
+                style={styles.addressPinIcon}
               />
               <Text
                 style={[styles.addressLine, { color: colors.textSecondary }]}
@@ -461,7 +461,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
               ₹{order.totalAmount}
             </Text>
             {order.savings > 0 && (
-              <View style={[styles.savingsBadge, { backgroundColor: isDark ? 'rgba(34, 197, 94, 0.15)' : '#DCFCE7' }]}>
+              <View style={[styles.savingsBadge, isDark ? styles.savingsBadgeDark : styles.savingsBadgeLight]}>
                 <Text style={styles.savingsText}>Saved ₹{order.savings}</Text>
               </View>
             )}
@@ -487,7 +487,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
             name="receipt-outline"
             size={14}
             color={colors.textPrimary}
-            style={{ marginRight: 5 }}
+            style={styles.viewDetailsIconLeft}
           />
           <Text
             style={[
@@ -501,7 +501,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
             name="chevron-forward"
             size={13}
             color={colors.textSecondary}
-            style={{ marginLeft: 3 }}
+            style={styles.viewDetailsIconRight}
           />
         </TouchableOpacity>
       </View>
@@ -747,5 +747,24 @@ const styles = StyleSheet.create({
   viewDetailsBtnText: {
     fontSize: 12.5,
     fontWeight: '700',
+  },
+  statusIcon: {
+    marginRight: 5,
+  },
+  addressPinIcon: {
+    marginTop: 2,
+    marginRight: 4,
+  },
+  savingsBadgeDark: {
+    backgroundColor: 'rgba(34, 197, 94, 0.15)',
+  },
+  savingsBadgeLight: {
+    backgroundColor: '#DCFCE7',
+  },
+  viewDetailsIconLeft: {
+    marginRight: 5,
+  },
+  viewDetailsIconRight: {
+    marginLeft: 3,
   },
 });

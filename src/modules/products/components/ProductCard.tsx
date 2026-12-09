@@ -169,18 +169,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     >
       {/* Discount Badge */}
       {discount > 0 && (
-        <View
-          style={[
-            styles.discountBadge,
-            { backgroundColor: '#DC2626' },
-          ]}
-        >
-          <Text
-            style={[
-              styles.discountText,
-              { color: '#FFFFFF' },
-            ]}
-          >
+        <View style={styles.discountBadge}>
+          <Text style={styles.discountText}>
             {discount}% OFF
           </Text>
         </View>
@@ -249,7 +239,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Delivery Time & Rating */}
       <View style={styles.metaRow}>
         <View style={[styles.timerBadge, { backgroundColor: colors.surfaceVariant }]}>
-          <Ionicons name="time-outline" size={11} color={colors.textSecondary} style={{ marginRight: 3 }} />
+          <Ionicons name="time-outline" size={11} color={colors.textSecondary} style={styles.timerIcon} />
           <Text style={[styles.deliveryTime, { color: colors.textSecondary }]}>
             {deliveryTime}
           </Text>
@@ -264,7 +254,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               },
             ]}
           >
-            <Ionicons name="star" size={10} color={colors.warning} style={{ marginRight: 2 }} />
+            <Ionicons name="star" size={10} color={colors.warning} style={styles.ratingStarIcon} />
             <Text style={[styles.ratingText, { color: colors.textPrimary }]}>
               {Number(rating).toFixed(1)}
             </Text>
@@ -386,12 +376,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 8,
     left: 8,
+    backgroundColor: '#DC2626',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
     zIndex: 2,
   },
   discountText: {
+    color: '#FFFFFF',
     fontSize: 9.5,
     fontWeight: '800',
     letterSpacing: 0.3,
@@ -560,5 +552,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     minWidth: 16,
     textAlign: 'center',
+  },
+  timerIcon: {
+    marginRight: 3,
+  },
+  ratingStarIcon: {
+    marginRight: 2,
   },
 });

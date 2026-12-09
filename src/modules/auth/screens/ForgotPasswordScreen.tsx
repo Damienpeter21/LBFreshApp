@@ -72,7 +72,7 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
               <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
             </TouchableOpacity>
           ) : (
-            <View style={{ width: 38 }} />
+            <View style={styles.backBtnSpacer} />
           )}
 
           <View style={styles.badgePill}>
@@ -104,17 +104,17 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
               },
             ]}
           >
-            <Ionicons name="checkmark-circle" size={48} color={colors.primary} style={{ marginBottom: 12 }} />
+            <Ionicons name="checkmark-circle" size={48} color={colors.primary} style={styles.successIcon} />
             <Text style={[styles.successTitle, { color: colors.textPrimary }]}>
               Check Your Inbox
             </Text>
             <Text style={[styles.successText, { color: colors.textSecondary }]}>
-              We have sent password recovery instructions to <Text style={{ fontWeight: '700', color: colors.textPrimary }}>{email}</Text>.
+              We have sent password recovery instructions to <Text style={[styles.successEmailBold, { color: colors.textPrimary }]}>{email}</Text>.
             </Text>
             <AuthButton
               title="Return to Sign In"
               onPress={onNavigateToLogin}
-              style={{ marginTop: 20, width: '100%' }}
+              style={styles.returnBtn}
             />
           </View>
         ) : (
@@ -149,9 +149,9 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
             {onNavigateToResetPassword && (
               <TouchableOpacity
                 onPress={() => onNavigateToResetPassword(email)}
-                style={{ marginTop: 14, alignSelf: 'center' }}
+                style={styles.resetCodeBtn}
               >
-                <Text style={[styles.footerLink, { color: colors.secondary, fontSize: 13 }]}>
+                <Text style={[styles.footerLink, styles.resetCodeText, { color: colors.secondary }]}>
                   Have a reset code? Set New Password ›
                 </Text>
               </TouchableOpacity>
@@ -262,5 +262,25 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     marginLeft: 6,
+  },
+  backBtnSpacer: {
+    width: 38,
+  },
+  successIcon: {
+    marginBottom: 12,
+  },
+  successEmailBold: {
+    fontWeight: '700',
+  },
+  returnBtn: {
+    marginTop: 20,
+    width: '100%',
+  },
+  resetCodeBtn: {
+    marginTop: 14,
+    alignSelf: 'center',
+  },
+  resetCodeText: {
+    fontSize: 13,
   },
 });

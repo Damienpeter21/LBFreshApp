@@ -18,7 +18,7 @@ export interface NoInternetScreenProps {
 
 export const NoInternetScreen: React.FC<NoInternetScreenProps> = ({
   onRetry,
-  isOverlay = false,
+  isOverlay: _isOverlay = false,
 }) => {
   const insets = useSafeAreaInsets();
   const { colors, borderRadius } = useTheme();
@@ -119,7 +119,7 @@ export const NoInternetScreen: React.FC<NoInternetScreenProps> = ({
             </Text>
           </View>
 
-          <View style={[styles.tipRow, { marginBottom: 0 }]}>
+          <View style={[styles.tipRow, styles.tipRowLast]}>
             <View style={[styles.tipIconBox, { backgroundColor: colors.surfaceVariant }]}>
               <Ionicons name="refresh-circle-outline" size={16} color={colors.primary} />
             </View>
@@ -146,14 +146,14 @@ export const NoInternetScreen: React.FC<NoInternetScreenProps> = ({
         >
           {retrying ? (
             <View style={styles.loadingRow}>
-              <ActivityIndicator size="small" color={colors.onPrimary} style={{ marginRight: 8 }} />
+              <ActivityIndicator size="small" color={colors.onPrimary} style={styles.retryBtnIcon} />
               <Text style={[styles.retryButtonText, { color: colors.onPrimary }]}>
                 Checking Connection...
               </Text>
             </View>
           ) : (
             <View style={styles.loadingRow}>
-              <Ionicons name="refresh" size={18} color={colors.onPrimary} style={{ marginRight: 8 }} />
+              <Ionicons name="refresh" size={18} color={colors.onPrimary} style={styles.retryBtnIcon} />
               <Text style={[styles.retryButtonText, { color: colors.onPrimary }]}>
                 Try Again
               </Text>
@@ -248,6 +248,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 12,
+  },
+  tipRowLast: {
+    marginBottom: 0,
+  },
+  retryBtnIcon: {
+    marginRight: 8,
   },
   tipIconBox: {
     width: 32,

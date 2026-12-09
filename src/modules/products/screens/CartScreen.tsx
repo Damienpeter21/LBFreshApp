@@ -40,7 +40,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
   const insets = useSafeAreaInsets();
   const { colors, spacing, borderRadius } = useTheme();
   const { user, isAuthenticated } = useAuth();
-  const { location, openLocationPicker } = useLocation();
+  const { openLocationPicker } = useLocation();
   const { selectedAddress } = useAddress();
   const { items, totalAmount, totalQuantity, updateQuantity, removeFromCart, clearCart, isLoading, cartOrderId, setCartOrderId } = useCart();
   const { showAlertDialog } = useAlertDialog();
@@ -270,7 +270,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
         try {
           await storage.set(`@lb_fresh_cart_order_id_${partnerId}`, String(createdOrderId));
           await storage.set('@lb_fresh_cart_order_id', String(createdOrderId));
-        } catch (_) {}
+        } catch {}
 
         // Validate minimum order on server API (Postman: /api/delivery/order/validate_minimum)
         try {
@@ -481,24 +481,23 @@ export const CartScreen: React.FC<CartScreenProps> = ({
       <AppHeader title={`My Cart (${totalQuantity})`} onBack={onBack} />
 
       {isLoading && items.length === 0 ? (
-        <View style={{ padding: 16 }}>
+        <View style={styles.skeletonScreenContainer}>
           {/* Skeleton delivery banner */}
           <View
             style={[
               styles.addressCard,
+              styles.skelAddressCard,
               {
                 backgroundColor: colors.card,
                 borderColor: colors.border,
                 borderRadius: borderRadius.lg,
-                marginBottom: 16,
-                padding: 14,
               },
             ]}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Skeleton width={32} height={32} borderRadius={16} style={{ marginRight: 10 }} />
-              <View style={{ flex: 1 }}>
-                <Skeleton width="60%" height={15} borderRadius={4} style={{ marginBottom: 6 }} />
+            <View style={styles.rowCenter}>
+              <Skeleton width={32} height={32} borderRadius={16} style={styles.mr10} />
+              <View style={styles.flexOne}>
+                <Skeleton width="60%" height={15} borderRadius={4} style={styles.mb6} />
                 <Skeleton width="85%" height={13} borderRadius={4} />
               </View>
             </View>
@@ -510,20 +509,19 @@ export const CartScreen: React.FC<CartScreenProps> = ({
               key={i}
               style={[
                 styles.itemCard,
+                styles.skelItemCard,
                 {
                   backgroundColor: colors.card,
                   borderColor: colors.border,
                   borderRadius: borderRadius.lg,
-                  marginBottom: 12,
-                  padding: 14,
                 },
               ]}
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Skeleton width={64} height={64} borderRadius={10} style={{ marginRight: 12 }} />
-                <View style={{ flex: 1 }}>
-                  <Skeleton width="75%" height={16} borderRadius={4} style={{ marginBottom: 6 }} />
-                  <Skeleton width="35%" height={14} borderRadius={4} style={{ marginBottom: 8 }} />
+              <View style={styles.rowCenter}>
+                <Skeleton width={64} height={64} borderRadius={10} style={styles.mr12} />
+                <View style={styles.flexOne}>
+                  <Skeleton width="75%" height={16} borderRadius={4} style={styles.mb6} />
+                  <Skeleton width="35%" height={14} borderRadius={4} style={styles.mb8} />
                   <Skeleton width="45%" height={16} borderRadius={4} />
                 </View>
                 <Skeleton width={80} height={32} borderRadius={8} />
@@ -597,8 +595,8 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                           color={colors.primary}
                         />
                       </View>
-                      <View style={{ flex: 1, marginHorizontal: 8 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View style={styles.addressTextSlot}>
+                        <View style={styles.addressTitleRow}>
                           <Text style={[styles.addressTitle, { color: colors.textPrimary }]}>
                             Deliver to {selectedAddress.name || 'Doorstep'}
                           </Text>
@@ -628,11 +626,10 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                   <TouchableOpacity
                     style={[
                       styles.addressCard,
+                      styles.addAddressDashedCard,
                       {
                         backgroundColor: colors.card,
                         borderColor: colors.primary,
-                        borderStyle: 'dashed',
-                        borderWidth: 1.5,
                         borderRadius: borderRadius.lg,
                       },
                     ]}
@@ -658,7 +655,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                           color={colors.primary}
                         />
                       </View>
-                      <View style={{ flex: 1, marginHorizontal: 8 }}>
+                      <View style={styles.addressTextSlot}>
                         <Text style={[styles.addressTitle, { color: colors.textPrimary }]}>
                           Add Delivery Address
                         </Text>
@@ -673,10 +670,9 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                     <View
                       style={[
                         styles.changeBtn,
+                        styles.addAddressBtn,
                         {
                           backgroundColor: colors.primary,
-                          paddingHorizontal: 12,
-                          paddingVertical: 6,
                           borderRadius: borderRadius.md,
                         },
                       ]}
@@ -684,7 +680,8 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                       <Text
                         style={[
                           styles.changeText,
-                          { color: colors.onPrimary, fontWeight: '700' },
+                          styles.bold700,
+                          { color: colors.onPrimary },
                         ]}
                       >
                         + ADD
@@ -707,7 +704,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                       name="trash-bin-outline"
                       size={14}
                       color={colors.error || '#EF4444'}
-                      style={{ marginRight: 4 }}
+                      style={styles.mr4}
                     />
                     <Text style={[styles.clearAllText, { color: colors.error || '#EF4444' }]}>
                       Clear Cart
@@ -730,7 +727,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                   ]}
                 >
                   <View style={styles.billHeaderRow}>
-                    <Ionicons name="receipt-outline" size={18} color={colors.primary} style={{ marginRight: 6 }} />
+                    <Ionicons name="receipt-outline" size={18} color={colors.primary} style={styles.mr6} />
                     <Text style={[styles.billTitle, { color: colors.textPrimary }]}>
                       Bill Details
                     </Text>
@@ -746,7 +743,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                     {loadingDeliveryFee ? (
                       <ActivityIndicator size="small" color={colors.primary} />
                     ) : effectiveDeliveryFee > 0 ? (
-                      <Text style={[styles.billValue, { color: colors.textPrimary, fontWeight: '700' }]}>
+                      <Text style={[styles.billValue, styles.bold700, { color: colors.textPrimary }]}>
                         ₹{formatAmount(effectiveDeliveryFee)}
                       </Text>
                     ) : (
@@ -770,7 +767,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
 
                   {totalSavings > 0 && (
                     <View style={[styles.savingsPill, { backgroundColor: colors.surfaceVariant, borderColor: colors.secondary }]}>
-                      <Ionicons name="sparkles" size={14} color={colors.secondary} style={{ marginRight: 6 }} />
+                      <Ionicons name="sparkles" size={14} color={colors.secondary} style={styles.mr6} />
                       <Text style={[styles.savingsPillText, { color: colors.primary }]}>
                         You saved ₹{formatAmount(totalSavings)} on this order!
                       </Text>
@@ -785,11 +782,11 @@ export const CartScreen: React.FC<CartScreenProps> = ({
           <View
             style={[
               styles.checkoutBar,
+              styles.checkoutBarTopPad,
               {
                 backgroundColor: colors.surface,
                 borderTopColor: colors.border,
                 paddingHorizontal: spacing.md,
-                paddingTop: 12,
                 paddingBottom: Math.max(insets.bottom, 14),
               },
             ]}
@@ -809,10 +806,10 @@ export const CartScreen: React.FC<CartScreenProps> = ({
               disabled={checkoutLoading}
               style={[
                 styles.checkoutButton,
+                checkoutLoading && styles.opacityLoading70,
                 {
                   backgroundColor: colors.primary,
                   borderRadius: borderRadius.md,
-                  opacity: checkoutLoading ? 0.7 : 1,
                 },
               ]}
             >
@@ -873,7 +870,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
               <View style={[styles.confirmIconCircle, { backgroundColor: `${colors.primary}18` }]}>
                 <Ionicons name="receipt" size={22} color={colors.primary} />
               </View>
-              <View style={{ flex: 1, marginLeft: 12 }}>
+              <View style={styles.confirmHeaderText}>
                 <Text style={[styles.confirmTitle, { color: colors.textPrimary }]}>
                   Confirm Your Order
                 </Text>
@@ -892,13 +889,13 @@ export const CartScreen: React.FC<CartScreenProps> = ({
 
             <ScrollView
               showsVerticalScrollIndicator={false}
-              style={{ maxHeight: 420 }}
-              contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 8 }}
+              style={styles.confirmScroll}
+              contentContainerStyle={styles.confirmScrollContent}
             >
               {/* ── Items List ── */}
               <View style={[styles.confirmSection, { borderColor: colors.border }]}>
                 <View style={styles.confirmSectionHead}>
-                  <Ionicons name="basket" size={13} color={colors.primary} style={{ marginRight: 5 }} />
+                  <Ionicons name="basket" size={13} color={colors.primary} style={styles.mr5} />
                   <Text style={[styles.confirmSectionLabel, { color: colors.textSecondary }]}>
                     ORDER ITEMS · {totalQuantity} ITEMS · 1 ORDER
                   </Text>
@@ -906,14 +903,15 @@ export const CartScreen: React.FC<CartScreenProps> = ({
 
                 {items.map((item, idx) => {
                   const cleanName = (item.product.name || '').replace(/^\[.*?\]\s*/, '').trim();
+                  const isLastConfirmItem = idx === items.length - 1;
                   return (
                     <View
                       key={`${item.product.id}_confirm_${idx}`}
                       style={[
                         styles.confirmItemRow,
+                        !isLastConfirmItem && styles.confirmItemDivider,
                         {
                           borderBottomColor: colors.divider,
-                          borderBottomWidth: idx === items.length - 1 ? 0 : 1,
                         },
                       ]}
                     >
@@ -957,9 +955,9 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                   <Text
                     style={[
                       styles.confirmBillVal,
+                      styles.bold800,
                       {
                         color: effectiveDeliveryFee > 0 ? colors.textPrimary : colors.secondary,
-                        fontWeight: '800',
                       },
                     ]}
                   >
@@ -974,8 +972,8 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                 )}
                 {totalSavings > 0 && (
                   <View style={styles.confirmBillRow}>
-                    <Text style={[styles.confirmBillLabel, { color: '#16A34A' }]}>You Save</Text>
-                    <Text style={[styles.confirmBillVal, { color: '#16A34A', fontWeight: '800' }]}>−₹{formatAmount(totalSavings)}</Text>
+                    <Text style={[styles.confirmBillLabel, styles.savingsGreenText]}>You Save</Text>
+                    <Text style={[styles.confirmBillVal, styles.savingsGreenBoldText]}>−₹{formatAmount(totalSavings)}</Text>
                   </View>
                 )}
                 <View style={[styles.confirmBillDivider, { backgroundColor: colors.divider }]} />
@@ -992,12 +990,12 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                   { backgroundColor: `${colors.primary}0D`, borderColor: `${colors.primary}28` },
                 ]}
               >
-                <Ionicons name="information-circle" size={16} color={colors.primary} style={{ marginRight: 8, marginTop: 1 }} />
+                <Ionicons name="information-circle" size={16} color={colors.primary} style={styles.confirmInfoIcon} />
                 <Text style={[styles.confirmNoticeText, { color: colors.textSecondary }]}>
                   All{' '}
-                  <Text style={{ fontWeight: '800', color: colors.textPrimary }}>{totalQuantity} items</Text>
+                  <Text style={[styles.bold800, { color: colors.textPrimary }]}>{totalQuantity} items</Text>
                   {' '}will be placed as{' '}
-                  <Text style={{ fontWeight: '800', color: colors.textPrimary }}>one single order</Text>.
+                  <Text style={[styles.bold800, { color: colors.textPrimary }]}>one single order</Text>.
                   {' '}Select your payment method on the next screen.
                 </Text>
               </View>
@@ -1011,7 +1009,8 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                 onPress={() => setShowOrderConfirm(false)}
                 style={[
                   styles.confirmGoBackBtn,
-                  { borderColor: colors.border, backgroundColor: colors.surfaceVariant, opacity: checkoutLoading ? 0.6 : 1 },
+                  checkoutLoading && styles.opacityLoading60,
+                  { borderColor: colors.border, backgroundColor: colors.surfaceVariant },
                 ]}
               >
                 <Text style={[styles.confirmGoBackText, { color: colors.textPrimary }]}>Go Back</Text>
@@ -1023,14 +1022,15 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                 onPress={handleConfirmOrder}
                 style={[
                   styles.confirmProceedBtn,
-                  { backgroundColor: colors.primary, opacity: checkoutLoading ? 0.7 : 1 },
+                  checkoutLoading && styles.opacityLoading70,
+                  { backgroundColor: colors.primary },
                 ]}
               >
                 {checkoutLoading ? (
                   <ActivityIndicator size="small" color={colors.onPrimary} />
                 ) : (
                   <>
-                    <Ionicons name="card" size={15} color={colors.onPrimary} style={{ marginRight: 6 }} />
+                    <Ionicons name="card" size={15} color={colors.onPrimary} style={styles.mr6} />
                     <Text style={[styles.confirmProceedText, { color: colors.onPrimary }]}>
                       Proceed to Pay  ₹{formatAmount(finalTotal)}
                     </Text>
@@ -1591,5 +1591,101 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     letterSpacing: 0.3,
+  },
+  skeletonScreenContainer: {
+    padding: 16,
+  },
+  skelAddressCard: {
+    marginBottom: 16,
+    padding: 14,
+  },
+  skelItemCard: {
+    marginBottom: 12,
+    padding: 14,
+  },
+  rowCenter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  flexOne: {
+    flex: 1,
+  },
+  mr4: {
+    marginRight: 4,
+  },
+  mr5: {
+    marginRight: 5,
+  },
+  mr6: {
+    marginRight: 6,
+  },
+  mr10: {
+    marginRight: 10,
+  },
+  mr12: {
+    marginRight: 12,
+  },
+  mb6: {
+    marginBottom: 6,
+  },
+  mb8: {
+    marginBottom: 8,
+  },
+  addressTextSlot: {
+    flex: 1,
+    marginHorizontal: 8,
+  },
+  addressTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  addAddressDashedCard: {
+    borderStyle: 'dashed',
+    borderWidth: 1.5,
+  },
+  addAddressBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  bold700: {
+    fontWeight: '700',
+  },
+  bold800: {
+    fontWeight: '800',
+  },
+  checkoutBarTopPad: {
+    paddingTop: 12,
+  },
+  opacityLoading70: {
+    opacity: 0.7,
+  },
+  opacityLoading60: {
+    opacity: 0.6,
+  },
+  confirmHeaderText: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  confirmScroll: {
+    maxHeight: 420,
+  },
+  confirmScrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 8,
+  },
+  confirmItemDivider: {
+    borderBottomWidth: 1,
+  },
+  savingsGreenText: {
+    color: '#16A34A',
+  },
+  savingsGreenBoldText: {
+    color: '#16A34A',
+    fontWeight: '800',
+  },
+  confirmInfoIcon: {
+    marginRight: 8,
+    marginTop: 1,
   },
 });

@@ -100,7 +100,7 @@ const formatDateRange = (from?: string | boolean, to?: string | boolean): string
 };
 
 export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners, onPressBanner }) => {
-  const { colors, spacing, borderRadius, isDark } = useTheme();
+  const { colors, spacing, isDark } = useTheme();
   const scrollRef = useRef<any>(null);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const activeIndexRef = useRef<number>(0);
@@ -197,7 +197,7 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
         decelerationRate="fast"
         nestedScrollEnabled={true}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingHorizontal: 16 }]}
+        contentContainerStyle={styles.scrollContent}
         onScroll={handleScroll}
         onScrollBeginDrag={handleScrollBeginDrag}
         onScrollEndDrag={handleScrollEndDrag}
@@ -207,6 +207,7 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
         {displayBanners.map((banner, index) => {
           const isSelected = activeIndex === index;
           const dateRange = formatDateRange(banner.dateFrom, banner.dateTo);
+          const marginRight = index === displayBanners.length - 1 ? 0 : spacing.sm;
 
           return (
             <TouchableOpacity
@@ -218,8 +219,7 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
                 {
                   width: BANNER_WIDTH,
                   height: BANNER_HEIGHT,
-                  borderRadius: 20,
-                  marginRight: index === displayBanners.length - 1 ? 0 : spacing.sm,
+                  marginRight,
                   backgroundColor: banner.hasImage ? colors.surface : banner.palette.bgStart,
                   borderColor: isSelected ? colors.primary : colors.border,
                 },
@@ -254,7 +254,7 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
                   {/* Frosted Metadata Pill Overlay (If active dates exist) */}
                   {dateRange ? (
                     <View style={styles.floatingDateBadge}>
-                      <Ionicons name="calendar-outline" size={11.5} color="#FFFFFF" style={{ marginRight: 4.5 }} />
+                      <Ionicons name="calendar-outline" size={11.5} color="#FFFFFF" style={styles.floatingDateIcon} />
                       <Text style={styles.floatingDateText}>{dateRange}</Text>
                     </View>
                   ) : null}
@@ -286,17 +286,17 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
                   <View style={styles.themedBottomRow}>
                     {dateRange ? (
                       <View style={styles.themedDatePill}>
-                        <Ionicons name="calendar-outline" size={12} color="#FFFFFF" style={{ marginRight: 5 }} />
+                        <Ionicons name="calendar-outline" size={12} color="#FFFFFF" style={styles.themedDateIcon} />
                         <Text style={styles.themedDateText}>{dateRange}</Text>
                       </View>
                     ) : (
                       <View style={styles.themedDatePill}>
-                        <Ionicons name="sparkles" size={12} color={banner.palette.accent} style={{ marginRight: 5 }} />
+                        <Ionicons name="sparkles" size={12} color={banner.palette.accent} style={styles.themedDateIcon} />
                         <Text style={styles.themedDateText}>Active Today</Text>
                       </View>
                     )}
 
-                    <View style={[styles.actionCircle, { backgroundColor: 'rgba(255, 255, 255, 0.2)' }]}>
+                    <View style={styles.actionCircle}>
                       <Ionicons name="arrow-forward" size={13} color="#FFFFFF" />
                     </View>
                   </View>
@@ -315,6 +315,7 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
               key={`dot_${i}`}
               style={[
                 styles.dot,
+                i === activeIndex ? styles.dotActive : styles.dotInactive,
                 {
                   backgroundColor:
                     i === activeIndex
@@ -322,7 +323,6 @@ export const BannerSlider: React.FC<BannerSliderProps> = ({ banners: apiBanners,
                       : isDark
                       ? 'rgba(255, 255, 255, 0.22)'
                       : 'rgba(0, 0, 0, 0.14)',
-                  width: i === activeIndex ? 22 : 6,
                 },
               ]}
             />
@@ -339,9 +339,11 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingVertical: 4,
+    paddingHorizontal: 16,
   },
   cardContainer: {
     overflow: 'hidden',
+    borderRadius: 20,
     borderWidth: 1,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
@@ -473,10 +475,17 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 0.8,
     borderColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  floatingDateIcon: {
+    marginRight: 4.5,
+  },
+  themedDateIcon: {
+    marginRight: 5,
   },
   paginationRow: {
     flexDirection: 'row',
@@ -488,6 +497,12 @@ const styles = StyleSheet.create({
   dot: {
     height: 5,
     borderRadius: 3,
+  },
+  dotActive: {
+    width: 22,
+  },
+  dotInactive: {
+    width: 6,
   },
 });
 

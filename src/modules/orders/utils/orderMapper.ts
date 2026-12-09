@@ -1,7 +1,6 @@
 // src/modules/orders/utils/orderMapper.ts
 import { DeliveryPartner, Order, OrderItem, OrderStatus } from '../types';
 import { Product } from '../../products/types/product';
-import { mapOdooProductToProduct } from '../../products/utils/productMapper';
 import { API_SETTINGS } from '../../../app/config';
 
 /**
@@ -129,7 +128,7 @@ export const mapOdooSaleOrderToOrder = (
         date = `${day}/${month}/${year}`;
         time = `${hours}:${minutesStr} ${ampm}`;
       }
-    } catch (_) {}
+    } catch {}
   }
 
   const status = mapOdooStateToOrderStatus(
@@ -284,8 +283,6 @@ export const mapOdooSaleOrderToOrder = (
   }
 
   const totalAmount = Number(rawOrder.amount_total ?? 0);
-  const untaxed = Number(rawOrder.amount_untaxed ?? totalAmount);
-  const taxAmount = Number(rawOrder.amount_tax ?? 0);
 
   // Compute real savings:
   // If we mapped line details, use sum(price_unit * qty) - amount_total.

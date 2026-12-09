@@ -115,7 +115,7 @@ export class CartService {
       .filter(id => !isNaN(id) && id > 0);
 
     if (candidateTmplIds.length === 0) {
-      return items.map(({ templateId, name, ...rest }) => rest);
+      return items.map(({ templateId: _templateId, name: _name, ...rest }) => rest);
     }
 
     try {
@@ -170,7 +170,7 @@ export class CartService {
       });
     } catch (err) {
       console.warn('resolveVariantIds warning:', err);
-      return items.map(({ templateId, name, ...rest }) => rest);
+      return items.map(({ templateId: _templateId, name: _name, ...rest }) => rest);
     }
   }
 

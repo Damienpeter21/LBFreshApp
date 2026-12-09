@@ -35,8 +35,8 @@ export const HomeSkeleton: React.FC = () => {
           contentContainerStyle={[styles.categoryRow, { paddingHorizontal: spacing.md }]}
         >
           {[1, 2, 3, 4, 5].map(idx => (
-            <View key={`cat_skel_${idx}`} style={{ alignItems: 'center', width: 92, marginRight: 12 }}>
-              <Skeleton width={84} height={84} borderRadius={18} style={{ marginBottom: 7 }} />
+            <View key={`cat_skel_${idx}`} style={styles.catSkeletonItem}>
+              <Skeleton width={84} height={84} borderRadius={18} style={styles.catSkeletonThumb} />
               <Skeleton width={70} height={12} borderRadius={4} />
             </View>
           ))}
@@ -56,7 +56,7 @@ export const HomeSkeleton: React.FC = () => {
           contentContainerStyle={[styles.horizontalProducts, { paddingHorizontal: spacing.md }]}
         >
           {[1, 2, 3].map(i => (
-            <View key={`deal_skel_${i}`} style={{ marginRight: 10 }}>
+            <View key={`deal_skel_${i}`} style={styles.dealSkeletonItem}>
               <ProductCardSkeleton cardWidth={HORIZONTAL_CARD_WIDTH} />
             </View>
           ))}
@@ -103,6 +103,17 @@ const styles = StyleSheet.create({
   categoryRow: {
     flexDirection: 'row',
     paddingVertical: 2,
+  },
+  catSkeletonItem: {
+    alignItems: 'center',
+    width: 92,
+    marginRight: 12,
+  },
+  catSkeletonThumb: {
+    marginBottom: 7,
+  },
+  dealSkeletonItem: {
+    marginRight: 10,
   },
   horizontalProducts: {
     flexDirection: 'row',

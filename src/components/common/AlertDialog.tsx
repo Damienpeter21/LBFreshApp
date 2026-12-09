@@ -1,7 +1,6 @@
 // src/components/common/AlertDialog.tsx
 import React from 'react';
 import {
-  Animated,
   Dimensions,
   Modal,
   StyleSheet,
@@ -193,7 +192,7 @@ export const AlertDialog: React.FC<AlertDialogProps> = ({ visible, options, onCl
                       },
                     ]}
                   >
-                    <Text style={[styles.confirmBtnText, { color: '#FFFFFF' }]}>
+                    <Text style={styles.confirmBtnText}>
                       {options.confirmText || 'Confirm'}
                     </Text>
                   </TouchableOpacity>
@@ -204,7 +203,7 @@ export const AlertDialog: React.FC<AlertDialogProps> = ({ visible, options, onCl
                   onPress={handleConfirm}
                   style={[styles.singleBtn, { backgroundColor: meta.btnColor }]}
                 >
-                  <Text style={[styles.singleBtnText, { color: '#FFFFFF' }]}>
+                  <Text style={styles.singleBtnText}>
                     {options.buttonText || 'OK'}
                   </Text>
                 </TouchableOpacity>
@@ -292,6 +291,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   confirmBtnText: {
+    color: '#FFFFFF',
     fontSize: 14.5,
     fontWeight: '700',
   },
@@ -308,6 +308,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   singleBtnText: {
+    color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '700',
     letterSpacing: 0.3,

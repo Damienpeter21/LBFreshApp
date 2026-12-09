@@ -10,18 +10,15 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { API_SETTINGS } from '../../../app/config';
 import { RootStackParamList } from '../../../navigation/types';
-import { useAuth } from '../../auth';
 import { useAddress } from '../../profile/context/AddressContext';
 import { SavedAddress } from '../../profile/types/address';
 import { useTheme } from '../../../theme';
 import { useLocation } from '../hooks/useLocation';
 
 export const LocationPickerModal: React.FC = () => {
-  const { colors, borderRadius, isDark } = useTheme();
+  const { colors, borderRadius } = useTheme();
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
-  const { user } = useAuth();
   const {
     isPickerVisible,
     closeLocationPicker,
@@ -94,21 +91,21 @@ export const LocationPickerModal: React.FC = () => {
               </Text>
             </View>
 
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={styles.headerActionsRow}>
               {!isMaxLimitReached && (
                 <TouchableOpacity
                   onPress={handleAddNewAddress}
                   style={[styles.headerAddBtn, { backgroundColor: `${colors.primary}15` }]}
                   activeOpacity={0.7}
                 >
-                  <Ionicons name="add" size={14} color={colors.primary} style={{ marginRight: 2 }} />
+                  <Ionicons name="add" size={14} color={colors.primary} style={styles.headerAddIcon} />
                   <Text style={[styles.headerAddBtnText, { color: colors.primary }]}>NEW</Text>
                 </TouchableOpacity>
               )}
 
               <TouchableOpacity
                 onPress={closeLocationPicker}
-                style={[styles.closeBtn, { backgroundColor: colors.surfaceVariant, marginLeft: 8 }]}
+                style={[styles.closeBtn, styles.closeBtnMargin, { backgroundColor: colors.surfaceVariant }]}
                 activeOpacity={0.7}
               >
                 <Ionicons name="close" size={18} color={colors.textPrimary} />
@@ -148,10 +145,10 @@ export const LocationPickerModal: React.FC = () => {
                     onPress={() => handleSelectSavedAddress(item)}
                     style={[
                       styles.addressCard,
+                      isSelected ? styles.addressCardSelected : styles.addressCardDefault,
                       {
                         backgroundColor: isSelected ? `${colors.primary}0D` : colors.surfaceVariant,
                         borderColor: isSelected ? colors.primary : colors.border,
-                        borderWidth: isSelected ? 1.5 : 1,
                         borderRadius: borderRadius.md,
                       },
                     ]}
@@ -171,12 +168,12 @@ export const LocationPickerModal: React.FC = () => {
                             name={iconName}
                             size={12}
                             color={isSelected ? '#FFFFFF' : colors.primary}
-                            style={{ marginRight: 3 }}
+                            style={styles.typeBadgeIcon}
                           />
                           <Text
                             style={[
                               styles.typeBadgeText,
-                              { color: isSelected ? '#FFFFFF' : colors.primary },
+                              isSelected ? styles.whiteText : { color: colors.primary },
                             ]}
                           >
                             {item.type}
@@ -193,7 +190,7 @@ export const LocationPickerModal: React.FC = () => {
 
                         {item.isVerified && (
                           <View style={styles.verifiedBadge}>
-                            <Ionicons name="checkmark-circle" size={11} color="#10B981" style={{ marginRight: 2 }} />
+                            <Ionicons name="checkmark-circle" size={11} color="#10B981" style={styles.verifiedIcon} />
                             <Text style={styles.verifiedBadgeText}>VERIFIED</Text>
                           </View>
                         )}
@@ -216,7 +213,7 @@ export const LocationPickerModal: React.FC = () => {
                             },
                           ]}
                         >
-                          <Ionicons name="pencil-outline" size={11} color={colors.primary} style={{ marginRight: 2 }} />
+                          <Ionicons name="pencil-outline" size={11} color={colors.primary} style={styles.editBtnIcon} />
                           <Text style={[styles.editBtnText, { color: colors.primary }]}>EDIT</Text>
                         </TouchableOpacity>
 
@@ -433,6 +430,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4.5,
     borderRadius: 8,
+  },
+  headerActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  headerAddIcon: {
+    marginRight: 2,
+  },
+  closeBtnMargin: {
+    marginLeft: 8,
+  },
+  addressCardSelected: {
+    borderWidth: 1.5,
+  },
+  addressCardDefault: {
+    borderWidth: 1,
+  },
+  typeBadgeIcon: {
+    marginRight: 3,
+  },
+  whiteText: {
+    color: '#FFFFFF',
+  },
+  verifiedIcon: {
+    marginRight: 2,
+  },
+  editBtnIcon: {
+    marginRight: 2,
   },
   headerAddBtnText: {
     fontSize: 11,

@@ -90,7 +90,7 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({
               <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
             </TouchableOpacity>
           ) : (
-            <View style={{ width: 38 }} />
+            <View style={styles.backBtnSpacer} />
           )}
 
           <View style={[styles.badgePill, { backgroundColor: colors.surfaceVariant }]}>
@@ -126,18 +126,18 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({
               name="checkmark-circle"
               size={52}
               color={colors.primary}
-              style={{ marginBottom: 12 }}
+              style={styles.successIcon}
             />
             <Text style={[styles.successTitle, { color: colors.textPrimary }]}>
               Password Reset Complete!
             </Text>
             <Text style={[styles.successText, { color: colors.textSecondary }]}>
-              Your account password request for <Text style={{ fontWeight: '700', color: colors.textPrimary }}>{email}</Text> has been processed successfully by Odoo. You can now sign in.
+              Your account password request for <Text style={[styles.successEmailBold, { color: colors.textPrimary }]}>{email}</Text> has been processed successfully by Odoo. You can now sign in.
             </Text>
             <AuthButton
               title="Proceed to Sign In"
               onPress={onNavigateToLogin}
-              style={{ marginTop: 20, width: '100%' }}
+              style={styles.proceedBtn}
             />
           </View>
         ) : (
@@ -279,6 +279,19 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: 'center',
     lineHeight: 20,
+  },
+  backBtnSpacer: {
+    width: 38,
+  },
+  successIcon: {
+    marginBottom: 12,
+  },
+  successEmailBold: {
+    fontWeight: '700',
+  },
+  proceedBtn: {
+    marginTop: 20,
+    width: '100%',
   },
   footerContainer: {
     flexDirection: 'row',

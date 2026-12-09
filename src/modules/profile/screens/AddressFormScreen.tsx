@@ -23,7 +23,6 @@ import { API_SETTINGS, GOOGLE_SETTINGS } from '../../../app/config';
 import {
   AppHeader,
   InteractiveMapPickerModal,
-  MapPreview,
   SelectedLocationData,
   useStatusModal,
 } from '../../../components';
@@ -46,7 +45,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   onAddressSaved,
 }) => {
   const insets = useSafeAreaInsets();
-  const { colors, spacing, borderRadius, isDark } = useTheme();
+  const { colors, borderRadius, isDark } = useTheme();
   const { user } = useAuth();
   const { location, fetchLiveGpsLocation, setManualLocation } = useLocation();
   const { addresses, addAddress, updateAddress, setDefaultAddress, selectAddress } = useAddress();
@@ -102,17 +101,22 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   const [countrySearch, setCountrySearch] = useState<string>('');
   const [stateSearch, setStateSearch] = useState<string>('');
 
+  const initialCountryIdRef = useRef(countryId);
+  const initialStateRef = useRef(state);
+
   // Fetch Odoo Countries and States on mount
   useEffect(() => {
     let isMounted = true;
 
     const loadCountriesAndStates = async () => {
       setLoadingLocations(true);
+      const initCountryId = initialCountryIdRef.current;
+      const initState = initialStateRef.current;
       try {
         const fetchedCountries = await CustomerService.getCountries();
         if (isMounted && fetchedCountries.length > 0) {
           setCountriesList(fetchedCountries);
-          if (!countryId) {
+          if (!initCountryId) {
             const india = fetchedCountries.find(
               c => c.code?.toUpperCase() === 'IN' || c.name.toLowerCase() === 'india'
             );
@@ -123,17 +127,17 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           }
         }
 
-        const activeCountryId = countryId || 104;
+        const activeCountryId = initCountryId || 104;
         setLoadingStates(true);
         const fetchedStates = await CustomerService.getStates(activeCountryId);
         if (isMounted && fetchedStates.length > 0) {
           setStatesList(fetchedStates);
-          if (state) {
+          if (initState) {
             const matched = fetchedStates.find(
               s =>
-                s.name.toLowerCase() === state.toLowerCase() ||
-                state.toLowerCase().includes(s.name.toLowerCase()) ||
-                (s.code && state.toUpperCase() === s.code.toUpperCase())
+                s.name.toLowerCase() === initState.toLowerCase() ||
+                initState.toLowerCase().includes(s.name.toLowerCase()) ||
+                (s.code && initState.toUpperCase() === s.code.toUpperCase())
             );
             if (matched) {
               setStateId(matched.id);
@@ -412,13 +416,21 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     }
   };
 
+  const locationRef = useRef(location);
+  locationRef.current = location;
+  const bindLocationRef = useRef(bindLocationToFields);
+  bindLocationRef.current = bindLocationToFields;
+  const useCurrentLocationRef = useRef(handleUseCurrentLocation);
+  useCurrentLocationRef.current = handleUseCurrentLocation;
+
   // Auto-detect current location on mount if adding a new address
   useEffect(() => {
     if (!isEditing) {
-      if (location.isLiveGps && (location.locality || location.shortAddress)) {
-        bindLocationToFields(location);
+      const currentLoc = locationRef.current;
+      if (currentLoc.isLiveGps && (currentLoc.locality || currentLoc.shortAddress)) {
+        bindLocationRef.current(currentLoc);
       } else {
-        handleUseCurrentLocation(true);
+        useCurrentLocationRef.current(true);
       }
     }
   }, [isEditing]);
@@ -585,7 +597,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
+        style={styles.flexOne}
       >
         <ScrollView
           ref={scrollViewRef}
@@ -610,7 +622,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
             <TouchableOpacity
               activeOpacity={0.92}
               onPress={() => setShowMapPickerModal(true)}
-              style={[styles.mapCanvas, { backgroundColor: isDark ? '#1e293b' : '#e2e8f0' }]}
+              style={[styles.mapCanvas, isDark ? styles.mapCanvasDark : styles.mapCanvasLight]}
             >
               {/* Google Maps Layer */}
               <Image
@@ -622,13 +634,13 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
               {/* Top Map Badges */}
               <View style={styles.mapTopBar}>
-                <View style={[styles.mapBadge, { backgroundColor: 'rgba(0, 0, 0, 0.75)' }]}>
-                  <View style={[styles.statusDot, { backgroundColor: '#10B981' }]} />
+                <View style={[styles.mapBadge, styles.mapBadgeOverlay]}>
+                  <View style={[styles.statusDot, styles.statusDotGreen]} />
                   <Text style={styles.mapBadgeText}>DELIVERY LOCATION PIN</Text>
                 </View>
 
                 <View style={[styles.tapToPinBadge, { backgroundColor: colors.primary }]}>
-                  <Ionicons name="hand-left-outline" size={11} color="#FFFFFF" style={{ marginRight: 4 }} />
+                  <Ionicons name="hand-left-outline" size={11} color="#FFFFFF" style={styles.gap4} />
                   <Text style={styles.tapToPinBadgeText}>Tap to Pinpoint</Text>
                 </View>
               </View>
@@ -688,7 +700,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
                 <View style={styles.locationHeroTextCol}>
                   <View style={styles.detectedPill}>
-                    <View style={[styles.statusDot, { backgroundColor: gpsDetected ? '#10B981' : colors.primary }]} />
+                    <View style={[styles.statusDot, gpsDetected ? styles.statusDotGreen : { backgroundColor: colors.primary }]} />
                     <Text style={[styles.detectedPillText, { color: colors.primary }]}>
                       {gpsDetected ? 'SELECTED LOCATION' : 'DELIVERY PINPOINT'}
                     </Text>
@@ -716,7 +728,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                     },
                   ]}
                 >
-                  <Ionicons name="location" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
+                  <Ionicons name="location" size={16} color="#FFFFFF" style={styles.gap6} />
                   <Text style={styles.pinOnMapButtonText}>
                     Pin Location on Map
                   </Text>
@@ -734,7 +746,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                     },
                   ]}
                 >
-                  <Ionicons name="navigate-outline" size={15} color={colors.primary} style={{ marginRight: 5 }} />
+                  <Ionicons name="navigate-outline" size={15} color={colors.primary} style={styles.gap5} />
                   <Text style={[styles.autoFillButtonText, { color: colors.primary }]}>
                     {isLocating ? 'Detecting...' : 'Use Current GPS'}
                   </Text>
@@ -821,7 +833,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   <Text style={[styles.countryCodeText, { color: colors.textPrimary }]}>+91</Text>
                 </View>
                 <TextInput
-                  style={[styles.inputField, { color: colors.textPrimary, paddingLeft: 10 }]}
+                  style={[styles.inputField, styles.phoneInputField, { color: colors.textPrimary }]}
                   placeholder="98400 12345"
                   placeholderTextColor={colors.inputPlaceholder}
                   keyboardType="number-pad"
@@ -845,7 +857,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           </View>
 
           {/* Section 2: Address Details */}
-          <View style={[styles.formCard, { backgroundColor: colors.surface, borderColor: colors.border, marginTop: 14 }]}>
+          <View style={[styles.formCard, styles.formCardSpaced, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.sectionHeaderRow}>
               <View style={[styles.sectionIconCircle, { backgroundColor: `${colors.primary}12` }]}>
                 <Ionicons name="home" size={15} color={colors.primary} />
@@ -857,7 +869,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
             {/* Pincode & City 2-Column Row */}
             <View style={styles.twoColRow}>
-              <View style={[styles.inputGroup, { flex: 1, marginRight: 8 }]}>
+              <View style={[styles.inputGroup, styles.halfFieldLeft]}>
                 <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
                   Pincode <Text style={{ color: colors.error }}>*</Text>
                 </Text>
@@ -903,7 +915,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                 ) : null}
               </View>
 
-              <View style={[styles.inputGroup, { flex: 1, marginLeft: 8 }]}>
+              <View style={[styles.inputGroup, styles.halfFieldRight]}>
                 <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
                   City / District <Text style={{ color: colors.error }}>*</Text>
                 </Text>
@@ -950,7 +962,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
             {/* Country & State */}
             <View style={styles.twoColRow}>
               {/* Country */}
-              <View style={[styles.inputGroup, { flex: 1, marginRight: 8 }]}>
+              <View style={[styles.inputGroup, styles.halfFieldLeft]}>
                 <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
                   Country <Text style={{ color: colors.error }}>*</Text>
                 </Text>
@@ -959,14 +971,14 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   onPress={() => setShowCountryPicker(true)}
                   style={[
                     styles.inputContainer,
+                    styles.pickerInputContainer,
                     {
                       backgroundColor: colors.surfaceVariant,
                       borderColor: colors.border,
-                      justifyContent: 'space-between',
                     },
                   ]}
                 >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, paddingRight: 4 }}>
+                  <View style={styles.pickerContentRow}>
                     <Ionicons
                       name="globe-outline"
                       size={17}
@@ -975,17 +987,17 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                     />
                     <Text
                       numberOfLines={1}
-                      style={[styles.inputField, { color: colors.textPrimary, paddingTop: Platform.OS === 'ios' ? 0 : 2 }]}
+                      style={[styles.inputField, styles.pickerTextPad, { color: colors.textPrimary }]}
                     >
                       {country || 'India'}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-down" size={16} color={colors.textTertiary} style={{ marginRight: 12 }} />
+                  <Ionicons name="chevron-down" size={16} color={colors.textTertiary} style={styles.gap12} />
                 </TouchableOpacity>
               </View>
 
               {/* State */}
-              <View style={[styles.inputGroup, { flex: 1, marginLeft: 8 }]}>
+              <View style={[styles.inputGroup, styles.halfFieldRight]}>
                 <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
                   State <Text style={{ color: colors.error }}>*</Text>
                 </Text>
@@ -994,14 +1006,14 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   onPress={() => setShowStatePicker(true)}
                   style={[
                     styles.inputContainer,
+                    styles.pickerInputContainer,
                     {
                       backgroundColor: colors.surfaceVariant,
                       borderColor: errors.state ? colors.error : colors.border,
-                      justifyContent: 'space-between',
                     },
                   ]}
                 >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, paddingRight: 4 }}>
+                  <View style={styles.pickerContentRow}>
                     <Ionicons
                       name="map-outline"
                       size={17}
@@ -1012,16 +1024,16 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                       numberOfLines={1}
                       style={[
                         styles.inputField,
+                        styles.pickerTextPad,
                         {
                           color: state ? colors.textPrimary : colors.inputPlaceholder,
-                          paddingTop: Platform.OS === 'ios' ? 0 : 2,
                         },
                       ]}
                     >
                       {state || 'Select State'}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-down" size={16} color={colors.textTertiary} style={{ marginRight: 12 }} />
+                  <Ionicons name="chevron-down" size={16} color={colors.textTertiary} style={styles.gap12} />
                 </TouchableOpacity>
                 {errors.state ? (
                   <Text style={[styles.errorText, { color: colors.error }]}>
@@ -1153,7 +1165,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           </View>
 
           {/* Section 3: Type of Address (Flipkart exact style) */}
-          <View style={[styles.formCard, { backgroundColor: colors.surface, borderColor: colors.border, marginTop: 14 }]}>
+          <View style={[styles.formCard, styles.formCardSpaced, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.sectionHeaderRow}>
               <View style={[styles.sectionIconCircle, { backgroundColor: `${colors.primary}12` }]}>
                 <Ionicons name="pricetag" size={15} color={colors.primary} />
@@ -1191,14 +1203,14 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                         name={item.icon}
                         size={16}
                         color={isSelected ? colors.primary : colors.textSecondary}
-                        style={{ marginRight: 6 }}
+                        style={styles.gap6}
                       />
                       <Text
                         style={[
                           styles.typeChipLabel,
+                          isSelected ? styles.typeChipLabelSelected : styles.typeChipLabelUnselected,
                           {
                             color: isSelected ? colors.primary : colors.textPrimary,
-                            fontWeight: isSelected ? '800' : '600',
                           },
                         ]}
                       >
@@ -1215,7 +1227,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
             {/* Set as Default Address Toggle */}
             <View style={[styles.switchRow, { borderTopColor: colors.border }]}>
-              <View style={{ flex: 1, marginRight: 12 }}>
+              <View style={styles.halfFieldRightWide}>
                 <Text style={[styles.switchTitle, { color: colors.textPrimary }]}>
                   Make this my default address
                 </Text>
@@ -1250,21 +1262,21 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
             onPress={handleSave}
             style={[
               styles.saveButton,
+              isSubmitting ? styles.saveButtonSubmitting : styles.saveButtonIdle,
               {
                 backgroundColor: !isEditing && addresses.length >= 5 ? colors.surfaceVariant : colors.primary,
                 borderRadius: borderRadius.lg,
-                opacity: isSubmitting ? 0.8 : 1,
               },
             ]}
           >
             {isSubmitting ? (
-              <ActivityIndicator size="small" color={colors.onPrimary} style={{ marginRight: 8 }} />
+              <ActivityIndicator size="small" color={colors.onPrimary} style={styles.gap8} />
             ) : (
               <Ionicons
                 name={!isEditing && addresses.length >= 5 ? 'lock-closed' : 'checkmark-circle'}
                 size={18}
                 color={!isEditing && addresses.length >= 5 ? colors.textSecondary : colors.onPrimary}
-                style={{ marginRight: 8 }}
+                style={styles.gap8}
               />
             )}
             <Text
@@ -1308,8 +1320,8 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           <View style={[styles.pickerModalCard, { backgroundColor: colors.surface }]}>
             {/* Header */}
             <View style={[styles.pickerModalHeader, { borderBottomColor: colors.border }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons name="globe-outline" size={20} color={colors.primary} style={{ marginRight: 8 }} />
+              <View style={styles.flexRowCenter}>
+                <Ionicons name="globe-outline" size={20} color={colors.primary} style={styles.gap8} />
                 <Text style={[styles.pickerModalTitle, { color: colors.textPrimary }]}>Select Country</Text>
               </View>
               <TouchableOpacity
@@ -1325,7 +1337,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
             {/* Search Box */}
             <View style={[styles.pickerSearchContainer, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
-              <Ionicons name="search" size={17} color={colors.textTertiary} style={{ marginRight: 8 }} />
+              <Ionicons name="search" size={17} color={colors.textTertiary} style={styles.gap8} />
               <TextInput
                 style={[styles.pickerSearchInput, { color: colors.textPrimary }]}
                 placeholder="Search country..."
@@ -1353,7 +1365,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                 keyExtractor={item => String(item.id)}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{ paddingBottom: 20 }}
+                contentContainerStyle={styles.pickerListContent}
                 renderItem={({ item }) => {
                   const isSelected = item.id === countryId;
                   return (
@@ -1362,14 +1374,23 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                       onPress={() => handleSelectCountry(item)}
                       style={[
                         styles.pickerItem,
+                        !isSelected && styles.pickerItemTransparent,
                         {
                           borderBottomColor: colors.border,
-                          backgroundColor: isSelected ? `${colors.primary}10` : 'transparent',
                         },
+                        isSelected && { backgroundColor: `${colors.primary}10` },
                       ]}
                     >
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.pickerItemName, { color: isSelected ? colors.primary : colors.textPrimary, fontWeight: isSelected ? '700' : '500' }]}>
+                      <View style={styles.flexOne}>
+                        <Text
+                          style={[
+                            styles.pickerItemName,
+                            isSelected
+                              ? styles.pickerItemNameSelected
+                              : styles.pickerItemNameUnselected,
+                            { color: isSelected ? colors.primary : colors.textPrimary },
+                          ]}
+                        >
                           {item.name}
                         </Text>
                         {item.code ? (
@@ -1400,8 +1421,8 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           <View style={[styles.pickerModalCard, { backgroundColor: colors.surface }]}>
             {/* Header */}
             <View style={[styles.pickerModalHeader, { borderBottomColor: colors.border }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons name="map-outline" size={20} color={colors.primary} style={{ marginRight: 8 }} />
+              <View style={styles.flexRowCenter}>
+                <Ionicons name="map-outline" size={20} color={colors.primary} style={styles.gap8} />
                 <Text style={[styles.pickerModalTitle, { color: colors.textPrimary }]}>Select State</Text>
               </View>
               <TouchableOpacity
@@ -1417,7 +1438,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
             {/* Search Box */}
             <View style={[styles.pickerSearchContainer, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
-              <Ionicons name="search" size={17} color={colors.textTertiary} style={{ marginRight: 8 }} />
+              <Ionicons name="search" size={17} color={colors.textTertiary} style={styles.gap8} />
               <TextInput
                 style={[styles.pickerSearchInput, { color: colors.textPrimary }]}
                 placeholder="Search state..."
@@ -1445,7 +1466,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                 keyExtractor={item => String(item.id)}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{ paddingBottom: 20 }}
+                contentContainerStyle={styles.pickerListContent}
                 renderItem={({ item }) => {
                   const isSelected = item.id === stateId || item.name.toLowerCase() === state.toLowerCase();
                   return (
@@ -1454,14 +1475,23 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                       onPress={() => handleSelectState(item)}
                       style={[
                         styles.pickerItem,
+                        !isSelected && styles.pickerItemTransparent,
                         {
                           borderBottomColor: colors.border,
-                          backgroundColor: isSelected ? `${colors.primary}10` : 'transparent',
                         },
+                        isSelected && { backgroundColor: `${colors.primary}10` },
                       ]}
                     >
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.pickerItemName, { color: isSelected ? colors.primary : colors.textPrimary, fontWeight: isSelected ? '700' : '500' }]}>
+                      <View style={styles.flexOne}>
+                        <Text
+                          style={[
+                            styles.pickerItemName,
+                            isSelected
+                              ? styles.pickerItemNameSelected
+                              : styles.pickerItemNameUnselected,
+                            { color: isSelected ? colors.primary : colors.textPrimary },
+                          ]}
+                        >
                           {item.name}
                         </Text>
                         {item.code ? (
@@ -1953,6 +1983,94 @@ const styles = StyleSheet.create({
   pickerItemCode: {
     fontSize: 11.5,
     marginTop: 2,
+  },
+  flexOne: {
+    flex: 1,
+  },
+  mapCanvasDark: {
+    backgroundColor: '#1e293b',
+  },
+  mapCanvasLight: {
+    backgroundColor: '#e2e8f0',
+  },
+  mapBadgeOverlay: {
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+  },
+  statusDotGreen: {
+    backgroundColor: '#10B981',
+  },
+  gap4: {
+    marginRight: 4,
+  },
+  gap5: {
+    marginRight: 5,
+  },
+  gap6: {
+    marginRight: 6,
+  },
+  gap8: {
+    marginRight: 8,
+  },
+  gap12: {
+    marginRight: 12,
+  },
+  halfFieldRightWide: {
+    flex: 1,
+    marginRight: 12,
+  },
+  pickerContentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    paddingRight: 4,
+  },
+  flexRowCenter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  pickerListContent: {
+    paddingBottom: 20,
+  },
+  phoneInputField: {
+    paddingLeft: 10,
+  },
+  formCardSpaced: {
+    marginTop: 14,
+  },
+  halfFieldLeft: {
+    flex: 1,
+    marginRight: 8,
+  },
+  halfFieldRight: {
+    flex: 1,
+    marginLeft: 8,
+  },
+  pickerInputContainer: {
+    justifyContent: 'space-between',
+  },
+  pickerTextPad: {
+    paddingTop: Platform.OS === 'ios' ? 0 : 2,
+  },
+  typeChipLabelSelected: {
+    fontWeight: '800',
+  },
+  typeChipLabelUnselected: {
+    fontWeight: '600',
+  },
+  saveButtonSubmitting: {
+    opacity: 0.8,
+  },
+  saveButtonIdle: {
+    opacity: 1,
+  },
+  pickerItemTransparent: {
+    backgroundColor: 'transparent',
+  },
+  pickerItemNameSelected: {
+    fontWeight: '700',
+  },
+  pickerItemNameUnselected: {
+    fontWeight: '500',
   },
 });
 

@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Dimensions,
-  FlatList,
   Modal,
   ScrollView,
   StyleSheet,
@@ -56,7 +54,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   const insets = useSafeAreaInsets();
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
-  const { selectedAddress, addresses, selectAddress, selectAndVerifyAddress, addAddress, refreshAddresses } = useAddress();
+  const { selectedAddress, addresses, selectAndVerifyAddress, refreshAddresses } = useAddress();
   const { items, totalAmount, totalQuantity, cartOrderId } = useCart();
   const { showStatusModal } = useStatusModal();
 
@@ -65,7 +63,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     if (cartOrderId) {
       refreshAddresses(cartOrderId);
     }
-  }, [cartOrderId]);
+  }, [cartOrderId, refreshAddresses]);
 
   const [showAddressModal, setShowAddressModal] = useState<boolean>(false);
   const [carriers, setCarriers] = useState<ShippingCarrier[]>([]);
@@ -97,13 +95,16 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   const [availableCoupons, setAvailableCoupons] = useState<LoyaltyCoupon[]>([]);
   const [validatingCoupon, setValidatingCoupon] = useState<boolean>(false);
 
+  const rawUser = user as any;
+  const rawPartner = rawUser?.partner_id;
+  const couponPartnerIdRaw =
+    user?.partnerId ?? (Array.isArray(rawPartner) ? rawPartner[0] : rawPartner) ?? user?.id;
+  const couponPartnerId = couponPartnerIdRaw ? Number(couponPartnerIdRaw) : undefined;
+
   // Load available coupons for customer (Postman: "loyalty.card" partner_id = X)
   useEffect(() => {
     let isMounted = true;
-    const rawUser = user as any;
-    const rawPartner = rawUser?.partner_id;
-    const pId = user?.partnerId ?? (Array.isArray(rawPartner) ? rawPartner[0] : rawPartner) ?? user?.id;
-    const partnerId = pId ? Number(pId) : undefined;
+    const partnerId = couponPartnerId;
 
     if (!partnerId) {
       setAvailableCoupons([]);
@@ -121,7 +122,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [user?.partnerId, (user as any)?.partner_id, user?.id]);
+  }, [couponPartnerId]);
 
   const handleApplyCoupon = async (codeToApply?: string) => {
     const code = (codeToApply || couponCodeInput).trim();
@@ -135,12 +136,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     }
 
     setValidatingCoupon(true);
-    const rawUser = user as any;
-    const rawPartner = rawUser?.partner_id;
-    const pId = user?.partnerId ?? (Array.isArray(rawPartner) ? rawPartner[0] : rawPartner) ?? user?.id;
-    const partnerId = pId ? Number(pId) : undefined;
-
-    const res = await LoyaltyService.validateCouponCode(code, partnerId);
+    const res = await LoyaltyService.validateCouponCode(code, couponPartnerId);
     setValidatingCoupon(false);
 
     if (res.success && res.coupon) {
@@ -285,7 +281,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           if (freshFee !== null) {
             resolvedShipping = freshFee;
           }
-        } catch (_) {}
+        } catch {}
       }
       const finalGrandTotal = Math.max(
         0,
@@ -413,7 +409,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           </View>
 
           {loadingCarriers ? (
-            <View style={{ gap: 8, marginVertical: 6 }}>
+            <View style={styles.carrierSkeletonList}>
               {[1, 2].map(i => (
                 <View
                   key={`carrier_skel_${i}`}
@@ -426,9 +422,9 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                     },
                   ]}
                 >
-                  <Skeleton width={20} height={20} borderRadius={10} style={{ marginRight: 10 }} />
-                  <View style={{ flex: 1 }}>
-                    <Skeleton width="55%" height={16} borderRadius={4} style={{ marginBottom: 6 }} />
+                  <Skeleton width={20} height={20} borderRadius={10} style={styles.mr10} />
+                  <View style={styles.flexOne}>
+                    <Skeleton width="55%" height={16} borderRadius={4} style={styles.mb6} />
                     <Skeleton width="80%" height={12} borderRadius={4} />
                   </View>
                   <Skeleton width={44} height={16} borderRadius={4} />
@@ -457,15 +453,15 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                       name={isSelected ? 'radio-button-on' : 'radio-button-off'}
                       size={20}
                       color={isSelected ? colors.primary : colors.textTertiary}
-                      style={{ marginRight: 10 }}
+                      style={styles.mr10}
                     />
-                    <View style={{ flex: 1 }}>
+                    <View style={styles.flexOne}>
                       <Text
                         style={[
                           styles.carrierName,
+                          isSelected ? styles.bold800 : styles.weight600,
                           {
                             color: colors.textPrimary,
-                            fontWeight: isSelected ? '800' : '600',
                           },
                         ]}
                       >
@@ -531,9 +527,9 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                 key={`${item.product.id}_${idx}`}
                 style={[
                   styles.itemRow,
+                  idx !== items.length - 1 && styles.itemRowDivider,
                   {
                     borderBottomColor: colors.divider,
-                    borderBottomWidth: idx === items.length - 1 ? 0 : 1,
                   },
                 ]}
               >
@@ -610,7 +606,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
             },
           ]}
         >
-          <Text style={[styles.cardTitle, { color: colors.textPrimary, marginBottom: 12 }]}>
+          <Text style={[styles.cardTitle, styles.mb12, { color: colors.textPrimary }]}>
             Bill Details
           </Text>
 
@@ -621,10 +617,10 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
 
           {discountAmount > 0 && (
             <View style={styles.billRow}>
-              <Text style={[styles.billLabel, { color: colors.secondary, fontWeight: '700' }]}>
+              <Text style={[styles.billLabel, styles.bold700, { color: colors.secondary }]}>
                 Coupon Savings ({appliedCoupon?.code})
               </Text>
-              <Text style={[styles.billVal, { color: colors.secondary, fontWeight: '800' }]}>
+              <Text style={[styles.billVal, styles.bold800, { color: colors.secondary }]}>
                 - ₹{formatAmount(discountAmount)}
               </Text>
             </View>
@@ -640,7 +636,8 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
               <Text
                 style={[
                   styles.billVal,
-                  { color: shippingPrice > 0 ? colors.textPrimary : colors.secondary, fontWeight: '800' },
+                  styles.bold800,
+                  { color: shippingPrice > 0 ? colors.textPrimary : colors.secondary },
                 ]}
               >
                 {shippingPrice > 0 ? `₹${formatAmount(shippingPrice)}` : 'FREE'}
@@ -685,7 +682,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
             </View>
             {appliedCoupon && (
               <TouchableOpacity onPress={handleRemoveCoupon} activeOpacity={0.7}>
-                <Text style={{ color: colors.error, fontSize: 12, fontWeight: '800' }}>REMOVE</Text>
+                <Text style={[styles.removeCouponText, { color: colors.error }]}>REMOVE</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -700,8 +697,8 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                 },
               ]}
             >
-              <Ionicons name="checkmark-circle" size={18} color={colors.secondary} style={{ marginRight: 8 }} />
-              <View style={{ flex: 1 }}>
+              <Ionicons name="checkmark-circle" size={18} color={colors.secondary} style={styles.mr8} />
+              <View style={styles.flexOne}>
                 <Text style={[styles.appliedCouponCode, { color: colors.textPrimary }]}>
                   {appliedCoupon.code}
                 </Text>
@@ -739,11 +736,11 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
 
               {/* Quick Select Available Coupons */}
               {availableCoupons.length > 0 && (
-                <View style={{ marginTop: 10 }}>
+                <View style={styles.mt10}>
                   <Text style={[styles.availableCouponsTitle, { color: colors.textSecondary }]}>
                     AVAILABLE COUPONS
                   </Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.mt6}>
                     {availableCoupons.map(coupon => (
                       <TouchableOpacity
                         key={`coupon_${coupon.id}`}
@@ -757,7 +754,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                         ]}
                         activeOpacity={0.7}
                       >
-                        <Ionicons name="sparkles" size={12} color={colors.primary} style={{ marginRight: 4 }} />
+                        <Ionicons name="sparkles" size={12} color={colors.primary} style={styles.mr4} />
                         <Text style={[styles.couponChipText, { color: colors.primary }]}>
                           {coupon.code} (₹{coupon.points} OFF)
                         </Text>
@@ -775,11 +772,11 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
       <View
         style={[
           styles.bottomBar,
+          styles.bottomBarPadTop,
           {
             backgroundColor: colors.surface,
             borderTopColor: colors.border,
             paddingHorizontal: spacing.md,
-            paddingTop: 12,
             paddingBottom: Math.max(insets.bottom, 14),
           },
         ]}
@@ -792,7 +789,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
             ₹{formatAmount(grandTotal)}
           </Text>
           {shippingPrice > 0 && (
-            <Text style={{ fontSize: 10, color: colors.textSecondary, fontWeight: '600', marginTop: 1 }}>
+            <Text style={[styles.shippingHintText, { color: colors.textSecondary }]}>
               Incl. ₹{formatAmount(shippingPrice)} delivery fee
             </Text>
           )}
@@ -810,17 +807,17 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           disabled={validating}
           style={[
             styles.proceedBtn,
+            validating && styles.opacityValidating,
             {
               backgroundColor: colors.primary,
               borderRadius: borderRadius.md,
-              opacity: validating ? 0.7 : 1,
             },
           ]}
         >
           {validating ? (
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
-            <Text style={[styles.proceedBtnText, { color: '#FFFFFF' }]}>
+            <Text style={[styles.proceedBtnText, styles.whiteText]}>
               {!selectedAddress ? 'SELECT ADDRESS ›' : 'SELECT PAYMENT ›'}
             </Text>
           )}
@@ -867,7 +864,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                   Choose where you want your order delivered
                 </Text>
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={styles.sheetHeaderActions}>
                 {onNavigateToAddAddress && addresses.length < 5 && (
                   <TouchableOpacity
                     onPress={() => {
@@ -877,13 +874,13 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                     style={[styles.sheetHeaderAddBtn, { backgroundColor: `${colors.primary}15` }]}
                     activeOpacity={0.7}
                   >
-                    <Ionicons name="add" size={14} color={colors.primary} style={{ marginRight: 2 }} />
+                    <Ionicons name="add" size={14} color={colors.primary} style={styles.mr2} />
                     <Text style={[styles.sheetHeaderAddBtnText, { color: colors.primary }]}>NEW</Text>
                   </TouchableOpacity>
                 )}
                 <TouchableOpacity
                   onPress={() => setShowAddressModal(false)}
-                  style={[styles.sheetCloseBtn, { backgroundColor: colors.surfaceVariant, marginLeft: 8 }]}
+                  style={[styles.sheetCloseBtn, styles.ml8, { backgroundColor: colors.surfaceVariant }]}
                   activeOpacity={0.7}
                 >
                   <Ionicons name="close" size={18} color={colors.textPrimary} />
@@ -920,10 +917,10 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                       }}
                       style={[
                         styles.sheetAddressCard,
+                        isSelected ? styles.sheetCardSelected : styles.sheetCardDefault,
                         {
                           backgroundColor: isSelected ? `${colors.primary}0D` : colors.surfaceVariant,
                           borderColor: isSelected ? colors.primary : colors.border,
-                          borderWidth: isSelected ? 1.5 : 1,
                         },
                       ]}
                     >
@@ -947,12 +944,12 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                               }
                               size={12}
                               color={isSelected ? '#FFFFFF' : colors.primary}
-                              style={{ marginRight: 3 }}
+                              style={styles.mr3}
                             />
                             <Text
                               style={[
                                 styles.sheetTypeBadgeText,
-                                { color: isSelected ? '#FFFFFF' : colors.primary },
+                                isSelected ? styles.whiteText : { color: colors.primary },
                               ]}
                             >
                               {addrType}
@@ -961,7 +958,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
 
                           {addr.isVerified && (
                             <View style={styles.sheetVerifiedBadge}>
-                              <Ionicons name="checkmark-circle" size={10} color="#10B981" style={{ marginRight: 2 }} />
+                              <Ionicons name="checkmark-circle" size={10} color="#10B981" style={styles.mr2} />
                               <Text style={styles.sheetVerifiedBadgeText}>VERIFIED</Text>
                             </View>
                           )}
@@ -995,7 +992,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                               name="pencil-outline"
                               size={12}
                               color={colors.primary}
-                              style={{ marginRight: 3 }}
+                              style={styles.mr3}
                             />
                             <Text style={[styles.sheetEditBtnText, { color: colors.primary }]}>
                               EDIT
@@ -1049,10 +1046,10 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                 }}
                 style={[
                   styles.sheetAddBtn,
+                  addresses.length >= 5 && styles.opacityLimitReached,
                   {
                     borderColor: addresses.length >= 5 ? colors.border : colors.primary,
                     backgroundColor: addresses.length >= 5 ? colors.surfaceVariant : `${colors.primary}12`,
-                    opacity: addresses.length >= 5 ? 0.65 : 1,
                   },
                 ]}
               >
@@ -1060,7 +1057,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                   name={addresses.length >= 5 ? 'lock-closed' : 'add-circle-outline'}
                   size={18}
                   color={addresses.length >= 5 ? colors.textSecondary : colors.primary}
-                  style={{ marginRight: 6 }}
+                  style={styles.mr6}
                 />
                 <Text
                   style={[
@@ -1671,5 +1668,88 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.5,
     paddingHorizontal: 10,
+  },
+  carrierSkeletonList: {
+    gap: 8,
+    marginVertical: 6,
+  },
+  flexOne: {
+    flex: 1,
+  },
+  mr2: {
+    marginRight: 2,
+  },
+  mr3: {
+    marginRight: 3,
+  },
+  mr4: {
+    marginRight: 4,
+  },
+  mr6: {
+    marginRight: 6,
+  },
+  mr8: {
+    marginRight: 8,
+  },
+  mr10: {
+    marginRight: 10,
+  },
+  mb6: {
+    marginBottom: 6,
+  },
+  mb12: {
+    marginBottom: 12,
+  },
+  ml8: {
+    marginLeft: 8,
+  },
+  mt6: {
+    marginTop: 6,
+  },
+  mt10: {
+    marginTop: 10,
+  },
+  weight600: {
+    fontWeight: '600',
+  },
+  bold700: {
+    fontWeight: '700',
+  },
+  bold800: {
+    fontWeight: '800',
+  },
+  itemRowDivider: {
+    borderBottomWidth: 1,
+  },
+  removeCouponText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  bottomBarPadTop: {
+    paddingTop: 12,
+  },
+  shippingHintText: {
+    fontSize: 10,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  opacityValidating: {
+    opacity: 0.7,
+  },
+  sheetHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  sheetCardSelected: {
+    borderWidth: 1.5,
+  },
+  sheetCardDefault: {
+    borderWidth: 1,
+  },
+  whiteText: {
+    color: '#FFFFFF',
+  },
+  opacityLimitReached: {
+    opacity: 0.65,
   },
 });

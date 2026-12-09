@@ -107,7 +107,7 @@ export const AuthInput: React.FC<AuthInputProps> = ({
 
       {error ? (
         <View style={styles.errorRow}>
-          <Ionicons name="alert-circle-outline" size={13} color={colors.error} style={{ marginRight: 4 }} />
+          <Ionicons name="alert-circle-outline" size={13} color={colors.error} style={styles.errorIcon} />
           <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
         </View>
       ) : null}
@@ -162,6 +162,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 5,
+  },
+  errorIcon: {
+    marginRight: 4,
   },
   errorText: {
     fontSize: 12,

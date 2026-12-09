@@ -19,14 +19,17 @@ export const AppContainer: React.FC<AppContainerProps> = ({
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
 
+  const paddingTop = safeTop ? insets.top : 0;
+  const paddingBottom = safeBottom ? insets.bottom : 0;
+
   return (
     <View
       style={[
         styles.container,
         {
           backgroundColor: colors.background,
-          paddingTop: safeTop ? insets.top : 0,
-          paddingBottom: safeBottom ? insets.bottom : 0,
+          paddingTop,
+          paddingBottom,
           paddingLeft: insets.left,
           paddingRight: insets.right,
         },

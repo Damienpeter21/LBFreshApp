@@ -19,22 +19,20 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   loading = false,
 }) => {
   const { colors, spacing, borderRadius } = useTheme();
+  const hasQuery = value.trim().length > 0;
 
   return (
     <View
       style={[
         styles.container,
+        hasQuery ? styles.shadowActive : styles.shadowIdle,
         {
           backgroundColor: colors.surface,
-          borderColor: value.trim().length > 0 ? colors.primary : colors.border,
+          borderColor: hasQuery ? colors.primary : colors.border,
           borderRadius: borderRadius.lg + 2,
           marginHorizontal: spacing.md,
           marginVertical: spacing.xs + 2,
           shadowColor: colors.primary,
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: value.trim().length > 0 ? 0.08 : 0.03,
-          shadowRadius: 6,
-          elevation: 3,
         },
       ]}
     >
@@ -89,6 +87,15 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     paddingHorizontal: 8,
     justifyContent: 'center',
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  shadowActive: {
+    shadowOpacity: 0.08,
+  },
+  shadowIdle: {
+    shadowOpacity: 0.03,
   },
   contentRow: {
     flexDirection: 'row',

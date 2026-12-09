@@ -1,7 +1,6 @@
 // src/modules/profile/screens/NotificationsScreen.tsx
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   RefreshControl,
   StyleSheet,
@@ -128,7 +127,7 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                 if (!isNaN(d.getTime())) {
                   timeStr = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
                 }
-              } catch (_) {}
+              } catch {}
             }
 
             notifs.push({
@@ -149,7 +148,7 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
     } catch (err) {
       console.warn('Failed to load notifications:', err);
     }
-  }, [user]);
+  }, [isAuthenticated, user]);
 
   useEffect(() => {
     setLoading(true);
@@ -244,13 +243,13 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                 },
               ]}
             >
-              <Skeleton width={40} height={40} borderRadius={20} style={{ marginRight: 12 }} />
-              <View style={{ flex: 1 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+              <Skeleton width={40} height={40} borderRadius={20} style={styles.skeletonAvatar} />
+              <View style={styles.flexOne}>
+                <View style={styles.skeletonHeaderRow}>
                   <Skeleton width="55%" height={15} borderRadius={4} />
                   <Skeleton width={45} height={12} borderRadius={4} />
                 </View>
-                <Skeleton width="90%" height={13} borderRadius={4} style={{ marginBottom: 4 }} />
+                <Skeleton width="90%" height={13} borderRadius={4} style={styles.skeletonBodyLine} />
                 <Skeleton width="70%" height={13} borderRadius={4} />
               </View>
             </View>
@@ -329,9 +328,9 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                     <Text
                       style={[
                         styles.itemTitle,
+                        item.isRead ? styles.itemTitleRead : styles.itemTitleUnread,
                         {
                           color: colors.textPrimary,
-                          fontWeight: item.isRead ? '700' : '900',
                         },
                       ]}
                       numberOfLines={1}
@@ -479,5 +478,25 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 18,
+  },
+  flexOne: {
+    flex: 1,
+  },
+  skeletonAvatar: {
+    marginRight: 12,
+  },
+  skeletonHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  skeletonBodyLine: {
+    marginBottom: 4,
+  },
+  itemTitleRead: {
+    fontWeight: '700',
+  },
+  itemTitleUnread: {
+    fontWeight: '900',
   },
 });

@@ -53,7 +53,7 @@ export const ProductCardSkeleton: React.FC<ProductCardSkeletonProps> = ({
       <View style={styles.bottomRow}>
         <View style={styles.priceCol}>
           <Skeleton width={48} height={18} borderRadius={4} />
-          <Skeleton width={32} height={12} borderRadius={4} style={{ marginTop: 2 }} />
+          <Skeleton width={32} height={12} borderRadius={4} style={styles.mrpSkeleton} />
         </View>
         <Skeleton width={64} height={28} borderRadius={borderRadius.sm} />
       </View>
@@ -96,5 +96,8 @@ const styles = StyleSheet.create({
   },
   priceCol: {
     justifyContent: 'center',
+  },
+  mrpSkeleton: {
+    marginTop: 2,
   },
 });

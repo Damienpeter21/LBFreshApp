@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -39,8 +39,10 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
   onSelectAccount,
   loading = false,
 }) => {
-  const { colors, isDark } = useTheme();
+  const { isDark } = useTheme();
   const [accounts, setAccounts] = useState<GoogleAccount[]>([]);
+  const accountsCountRef = useRef(0);
+  accountsCountRef.current = accounts.length;
   const [showManualInput, setShowManualInput] = useState<boolean>(true);
   const [customEmail, setCustomEmail] = useState<string>('');
   const [customPassword, setCustomPassword] = useState<string>('');
@@ -52,7 +54,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
   // Load last used Google account from persistent storage
   useEffect(() => {
     if (!visible) {
-      setShowManualInput(accounts.length === 0);
+      setShowManualInput(accountsCountRef.current === 0);
       setCustomEmail('');
       setCustomPassword('');
       setShowPassword(false);
@@ -72,7 +74,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
           setAccounts([]);
           setShowManualInput(true);
         }
-      } catch (_) {
+      } catch {
         setAccounts([]);
         setShowManualInput(true);
       }
@@ -95,7 +97,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
         name: account.name || account.email.split('@')[0],
         email: account.email,
       });
-    } catch (_) {}
+    } catch {}
 
     await onSelectAccount({
       email: account.email,
@@ -146,10 +148,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}
               style={[
                 styles.sheetContainer,
-                {
-                  backgroundColor: isDark ? '#202124' : '#FFFFFF',
-                  borderColor: isDark ? '#3C4043' : '#E0E0E0',
-                },
+                isDark ? styles.sheetDark : styles.sheetLight,
               ]}
             >
               {/* Top Handle bar */}
@@ -160,11 +159,11 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                 <View style={styles.googleIconCircle}>
                   <Ionicons name="logo-google" size={24} color="#EA4335" />
                 </View>
-                <Text style={[styles.title, { color: isDark ? '#FFFFFF' : '#202124' }]}>
+                <Text style={[styles.title, isDark ? styles.textWhite : styles.textInkDark]}>
                   Choose an account
                 </Text>
                 <Text
-                  style={[styles.subtitle, { color: isDark ? '#9AA0A6' : '#5F6368' }]}
+                  style={[styles.subtitle, isDark ? styles.textMutedDark : styles.textMutedLight]}
                 >
                   to continue to <Text style={styles.appNameHighlight}>LBFresh Basket</Text>
                 </Text>
@@ -189,12 +188,10 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                         onPress={() => handleChoose(acc)}
                         style={[
                           styles.accountRow,
-                          {
-                            borderBottomColor: isDark ? '#2D2F31' : '#F1F3F4',
-                          },
+                          isDark ? styles.accountRowBorderDark : styles.accountRowBorderLight,
                         ]}
                       >
-                        <View style={[styles.avatarCircle, { backgroundColor: '#4285F4' }]}>
+                        <View style={[styles.avatarCircle, styles.avatarGoogleBlue]}>
                           <Text style={styles.avatarText}>{initial}</Text>
                         </View>
 
@@ -203,7 +200,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                             <Text
                               style={[
                                 styles.accountName,
-                                { color: isDark ? '#E8EAED' : '#202124' },
+                                isDark ? styles.textLightGray : styles.textInkDark,
                               ]}
                               numberOfLines={1}
                             >
@@ -218,7 +215,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                           <Text
                             style={[
                               styles.accountEmail,
-                              { color: isDark ? '#9AA0A6' : '#5F6368' },
+                              isDark ? styles.textMutedDark : styles.textMutedLight,
                             ]}
                             numberOfLines={1}
                           >
@@ -250,11 +247,8 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                       <View
                         style={[
                           styles.avatarCircle,
-                          {
-                            backgroundColor: isDark ? '#303134' : '#F1F3F4',
-                            borderColor: isDark ? '#5F6368' : '#DADCE0',
-                            borderWidth: 1,
-                          },
+                          styles.avatarNeutralBorder,
+                          isDark ? styles.avatarNeutralDark : styles.avatarNeutralLight,
                         ]}
                       >
                         <Ionicons
@@ -267,7 +261,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                         <Text
                           style={[
                             styles.useAnotherText,
-                            { color: isDark ? '#8AB4F8' : '#1A73E8' },
+                            isDark ? styles.googleLinkDark : styles.googleLinkLight,
                           ]}
                         >
                           Use another account
@@ -275,7 +269,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                         <Text
                           style={[
                             styles.useAnotherSubtext,
-                            { color: isDark ? '#9AA0A6' : '#5F6368' },
+                            isDark ? styles.textMutedDark : styles.textMutedLight,
                           ]}
                         >
                           Sign in with a different Google email
@@ -287,21 +281,15 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                     <View
                       style={[
                         styles.manualInputContainer,
-                        {
-                          backgroundColor: isDark ? '#2D2F31' : '#F8F9FA',
-                          borderColor: inputError
-                            ? '#D93025'
-                            : isDark
-                            ? '#3C4043'
-                            : '#DADCE0',
-                        },
+                        isDark ? styles.manualBoxDark : styles.manualBoxLight,
+                        inputError ? styles.manualBoxError : undefined,
                       ]}
                     >
                       <View style={styles.manualInputHeader}>
                         <Text
                           style={[
                             styles.manualInputTitle,
-                            { color: isDark ? '#E8EAED' : '#202124' },
+                            isDark ? styles.textLightGray : styles.textInkDark,
                           ]}
                         >
                           Enter your Google Account
@@ -323,10 +311,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                       <View
                         style={[
                           styles.inputWrapper,
-                          {
-                            backgroundColor: isDark ? '#202124' : '#FFFFFF',
-                            borderColor: isDark ? '#3C4043' : '#DADCE0',
-                          },
+                          isDark ? styles.inputWrapperDark : styles.inputWrapperLight,
                         ]}
                       >
                         <Ionicons
@@ -347,7 +332,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                           keyboardType="email-address"
                           style={[
                             styles.textInput,
-                            { color: isDark ? '#FFFFFF' : '#202124' },
+                            isDark ? styles.textWhite : styles.textInkDark,
                           ]}
                         />
                       </View>
@@ -355,11 +340,8 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                       <View
                         style={[
                           styles.inputWrapper,
-                          {
-                            backgroundColor: isDark ? '#202124' : '#FFFFFF',
-                            borderColor: isDark ? '#3C4043' : '#DADCE0',
-                            marginTop: 8,
-                          },
+                          styles.inputWrapperSpaced,
+                          isDark ? styles.inputWrapperDark : styles.inputWrapperLight,
                         ]}
                       >
                         <Ionicons
@@ -379,12 +361,12 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                           secureTextEntry={!showPassword}
                           style={[
                             styles.textInput,
-                            { color: isDark ? '#FFFFFF' : '#202124' },
+                            isDark ? styles.textWhite : styles.textInkDark,
                           ]}
                         />
                         <TouchableOpacity
                           onPress={() => setShowPassword(!showPassword)}
-                          style={{ padding: 4 }}
+                          style={styles.eyeToggleBtn}
                         >
                           <Ionicons
                             name={showPassword ? 'eye-off-outline' : 'eye-outline'}
@@ -397,11 +379,8 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                       <View
                         style={[
                           styles.inputWrapper,
-                          {
-                            backgroundColor: isDark ? '#202124' : '#FFFFFF',
-                            borderColor: isDark ? '#3C4043' : '#DADCE0',
-                            marginTop: 8,
-                          },
+                          styles.inputWrapperSpaced,
+                          isDark ? styles.inputWrapperDark : styles.inputWrapperLight,
                         ]}
                       >
                         <Ionicons
@@ -418,7 +397,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                           autoCapitalize="words"
                           style={[
                             styles.textInput,
-                            { color: isDark ? '#FFFFFF' : '#202124' },
+                            isDark ? styles.textWhite : styles.textInkDark,
                           ]}
                         />
                       </View>
@@ -434,12 +413,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                         activeOpacity={0.85}
                         disabled={loading}
                         onPress={handleManualSubmit}
-                        style={[
-                          styles.continueBtn,
-                          {
-                            backgroundColor: '#1A73E8',
-                          },
-                        ]}
+                        style={styles.continueBtn}
                       >
                         {loading ? (
                           <ActivityIndicator size="small" color="#FFFFFF" />
@@ -456,7 +430,10 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                 {/* Privacy & Terms notice matching Google Identity guidelines */}
                 <View style={styles.footnote}>
                   <Text
-                    style={[styles.footnoteText, { color: isDark ? '#9AA0A6' : '#5F6368' }]}
+                    style={[
+                      styles.footnoteText,
+                      isDark ? styles.textMutedDark : styles.textMutedLight,
+                    ]}
                   >
                     To continue, Google will share your name, email address, and language preference
                     with LBFresh Basket.
@@ -471,12 +448,15 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                 onPress={onClose}
                 style={[
                   styles.cancelBtn,
-                  {
-                    borderTopColor: isDark ? '#3C4043' : '#E0E0E0',
-                  },
+                  isDark ? styles.cancelBtnDark : styles.cancelBtnLight,
                 ]}
               >
-                <Text style={[styles.cancelBtnText, { color: isDark ? '#E8EAED' : '#3C4043' }]}>
+                <Text
+                  style={[
+                    styles.cancelBtnText,
+                    isDark ? styles.textLightGray : styles.textNeutralDark,
+                  ]}
+                >
                   Cancel
                 </Text>
               </TouchableOpacity>
@@ -650,6 +630,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     height: 42,
     borderRadius: 21,
+    backgroundColor: '#1A73E8',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -676,5 +657,88 @@ const styles = StyleSheet.create({
   cancelBtnText: {
     fontSize: 15,
     fontWeight: '600',
+  },
+  sheetDark: {
+    backgroundColor: '#202124',
+    borderColor: '#3C4043',
+  },
+  sheetLight: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E0E0E0',
+  },
+  textWhite: {
+    color: '#FFFFFF',
+  },
+  textInkDark: {
+    color: '#202124',
+  },
+  textLightGray: {
+    color: '#E8EAED',
+  },
+  textNeutralDark: {
+    color: '#3C4043',
+  },
+  textMutedDark: {
+    color: '#9AA0A6',
+  },
+  textMutedLight: {
+    color: '#5F6368',
+  },
+  accountRowBorderDark: {
+    borderBottomColor: '#2D2F31',
+  },
+  accountRowBorderLight: {
+    borderBottomColor: '#F1F3F4',
+  },
+  avatarGoogleBlue: {
+    backgroundColor: '#4285F4',
+  },
+  avatarNeutralBorder: {
+    borderWidth: 1,
+  },
+  avatarNeutralDark: {
+    backgroundColor: '#303134',
+    borderColor: '#5F6368',
+  },
+  avatarNeutralLight: {
+    backgroundColor: '#F1F3F4',
+    borderColor: '#DADCE0',
+  },
+  googleLinkDark: {
+    color: '#8AB4F8',
+  },
+  googleLinkLight: {
+    color: '#1A73E8',
+  },
+  manualBoxDark: {
+    backgroundColor: '#2D2F31',
+    borderColor: '#3C4043',
+  },
+  manualBoxLight: {
+    backgroundColor: '#F8F9FA',
+    borderColor: '#DADCE0',
+  },
+  manualBoxError: {
+    borderColor: '#D93025',
+  },
+  inputWrapperDark: {
+    backgroundColor: '#202124',
+    borderColor: '#3C4043',
+  },
+  inputWrapperLight: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#DADCE0',
+  },
+  inputWrapperSpaced: {
+    marginTop: 8,
+  },
+  eyeToggleBtn: {
+    padding: 4,
+  },
+  cancelBtnDark: {
+    borderTopColor: '#3C4043',
+  },
+  cancelBtnLight: {
+    borderTopColor: '#E0E0E0',
   },
 });

@@ -30,7 +30,7 @@ export const MapPreview: React.FC<MapPreviewProps> = ({
   showControls = true,
   showPin = true,
   badgeText = 'DELIVERY LOCATION PIN',
-  onRefresh,
+  onRefresh: _onRefresh,
   style,
 }) => {
   const { isDark, borderRadius } = useTheme();
@@ -61,9 +61,9 @@ export const MapPreview: React.FC<MapPreviewProps> = ({
     <View
       style={[
         styles.container,
+        isDark ? styles.containerDark : styles.containerLight,
         {
           height,
-          backgroundColor: isDark ? '#1e293b' : '#e2e8f0',
           borderRadius: borderRadius.md,
         },
         style,
@@ -80,7 +80,7 @@ export const MapPreview: React.FC<MapPreviewProps> = ({
       {/* Top Controls & Badge */}
       <View style={styles.topBar}>
         {badgeText ? (
-          <View style={[styles.badge, { backgroundColor: 'rgba(0, 0, 0, 0.75)' }]}>
+          <View style={styles.badge}>
             <View style={styles.statusDot} />
             <Text style={styles.badgeText}>{badgeText}</Text>
           </View>
@@ -93,16 +93,7 @@ export const MapPreview: React.FC<MapPreviewProps> = ({
           <TouchableOpacity
             onPress={handleZoomIn}
             activeOpacity={0.8}
-            style={[
-              styles.zoomBtn,
-              {
-                backgroundColor: 'rgba(0,0,0,0.75)',
-                borderTopLeftRadius: 6,
-                borderTopRightRadius: 6,
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                borderBottomColor: 'rgba(255,255,255,0.2)',
-              },
-            ]}
+            style={[styles.zoomBtn, styles.zoomBtnIn]}
           >
             <Ionicons name="add" size={16} color="#FFFFFF" />
           </TouchableOpacity>
@@ -110,14 +101,7 @@ export const MapPreview: React.FC<MapPreviewProps> = ({
           <TouchableOpacity
             onPress={handleZoomOut}
             activeOpacity={0.8}
-            style={[
-              styles.zoomBtn,
-              {
-                backgroundColor: 'rgba(0,0,0,0.75)',
-                borderBottomLeftRadius: 6,
-                borderBottomRightRadius: 6,
-              },
-            ]}
+            style={[styles.zoomBtn, styles.zoomBtnOut]}
           >
             <Ionicons name="remove" size={16} color="#FFFFFF" />
           </TouchableOpacity>
@@ -148,6 +132,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
   },
+  containerDark: {
+    backgroundColor: '#1e293b',
+  },
+  containerLight: {
+    backgroundColor: '#e2e8f0',
+  },
   topBar: {
     position: 'absolute',
     top: 10,
@@ -161,6 +151,7 @@ const styles = StyleSheet.create({
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
@@ -194,6 +185,18 @@ const styles = StyleSheet.create({
     height: 30,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  zoomBtnIn: {
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255,255,255,0.2)',
+  },
+  zoomBtnOut: {
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    borderBottomLeftRadius: 6,
+    borderBottomRightRadius: 6,
   },
   pinContainer: {
     position: 'absolute',

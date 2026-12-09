@@ -123,7 +123,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     {partner.name}
                   </Text>
                   <View style={[styles.ratingPill, { backgroundColor: colors.surface }]}>
-                    <Ionicons name="star" size={10} color={colors.warning} style={{ marginRight: 2 }} />
+                    <Ionicons name="star" size={10} color={colors.warning} style={styles.ratingStarIcon} />
                     <Text style={[styles.ratingText, { color: colors.textPrimary }]}>
                       {partner.rating}
                     </Text>
@@ -423,8 +423,8 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                 },
               ]}
             >
-              <Ionicons name="location-sharp" size={18} color={colors.primary} style={{ marginRight: 8 }} />
-              <View style={{ flex: 1 }}>
+              <Ionicons name="location-sharp" size={18} color={colors.primary} style={styles.addressIcon} />
+              <View style={styles.addressTextCol}>
                 <Text style={[styles.deliveringToLabel, { color: colors.textSecondary }]}>
                   Delivering to:
                 </Text>
@@ -620,5 +620,14 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
     marginTop: 2,
+  },
+  ratingStarIcon: {
+    marginRight: 2,
+  },
+  addressIcon: {
+    marginRight: 8,
+  },
+  addressTextCol: {
+    flex: 1,
   },
 });

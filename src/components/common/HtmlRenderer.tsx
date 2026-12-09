@@ -61,7 +61,7 @@ const parseInlineContent = (raw: string): InlineToken[] => {
   let italicCount = 0;
   let underlineCount = 0;
   let strikeCount = 0;
-  let currentHref: string | undefined = undefined;
+  let currentHref: string | undefined;
 
   let match: RegExpExecArray | null;
   while ((match = tagRegex.exec(clean)) !== null) {

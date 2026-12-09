@@ -103,7 +103,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
         buttonText: 'OK',
         onConfirm: onBack,
       });
-    } catch (err: any) {
+    } catch {
       // Even if remote write has permissions issue, update local profile state smoothly
       updateUser({
         name: name.trim(),
@@ -127,7 +127,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
+        style={styles.flexOne}
       >
         <ScrollView
           contentContainerStyle={[
@@ -155,7 +155,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
               {user?.role ? user.role.toUpperCase() : 'LBFRESH CUSTOMER'}
             </Text>
             {fetching && !name && (
-              <View style={{ marginTop: 8 }}>
+              <View style={styles.avatarSkeletonGap}>
                 <Skeleton width={120} height={12} borderRadius={4} />
               </View>
             )}
@@ -166,17 +166,16 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
             <View
               style={[
                 styles.formCard,
+                styles.formSkeletonCard,
                 {
                   backgroundColor: colors.card,
                   borderColor: colors.border,
                   borderRadius: borderRadius.xl,
-                  padding: 16,
-                  gap: 16,
                 },
               ]}
             >
               {[1, 2, 3].map(i => (
-                <View key={i} style={{ gap: 8 }}>
+                <View key={i} style={styles.formSkeletonItem}>
                   <Skeleton width={90} height={14} borderRadius={4} />
                   <Skeleton width="100%" height={48} borderRadius={borderRadius.md} />
                 </View>
@@ -289,7 +288,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
                   name="lock-closed"
                   size={15}
                   color={colors.textTertiary}
-                  style={{ marginRight: 12 }}
+                  style={styles.lockIcon}
                 />
               </View>
               <Text style={[styles.helperText, { color: colors.textTertiary }]}>
@@ -306,10 +305,10 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
             disabled={loading}
             style={[
               styles.saveButton,
+              loading ? styles.saveButtonLoading : styles.saveButtonIdle,
               {
                 backgroundColor: colors.primary,
                 borderRadius: borderRadius.lg,
-                opacity: loading ? 0.7 : 1,
               },
             ]}
           >
@@ -321,7 +320,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
                   name="checkmark-circle-outline"
                   size={20}
                   color={colors.onPrimary}
-                  style={{ marginRight: 8 }}
+                  style={styles.saveBtnIcon}
                 />
                 <Text style={[styles.saveButtonText, { color: colors.onPrimary }]}>
                   Save Changes
@@ -420,5 +419,30 @@ const styles = StyleSheet.create({
   saveButtonText: {
     fontSize: 15,
     fontWeight: '800',
+  },
+  flexOne: {
+    flex: 1,
+  },
+  avatarSkeletonGap: {
+    marginTop: 8,
+  },
+  formSkeletonCard: {
+    padding: 16,
+    gap: 16,
+  },
+  formSkeletonItem: {
+    gap: 8,
+  },
+  lockIcon: {
+    marginRight: 12,
+  },
+  saveButtonLoading: {
+    opacity: 0.7,
+  },
+  saveButtonIdle: {
+    opacity: 1,
+  },
+  saveBtnIcon: {
+    marginRight: 8,
   },
 });

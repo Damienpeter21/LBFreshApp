@@ -48,6 +48,7 @@ const CategoryTile: React.FC<CategoryTileProps> = ({
       <View
         style={[
           styles.imagePod,
+          isSelected ? styles.imagePodSelected : styles.imagePodDefault,
           {
             backgroundColor: isSelected
               ? isDark
@@ -55,10 +56,8 @@ const CategoryTile: React.FC<CategoryTileProps> = ({
                 : `${colors.primary}12`
               : colors.surface,
             borderColor: isSelected ? colors.primary : colors.border,
-            borderWidth: isSelected ? 2 : 1,
-            shadowColor: isSelected ? colors.primary : '#000',
-            shadowOpacity: isSelected ? 0.22 : 0.05,
           },
+          isSelected ? { shadowColor: colors.primary } : styles.shadowNeutral,
         ]}
       >
         <SmartImage
@@ -89,9 +88,9 @@ const CategoryTile: React.FC<CategoryTileProps> = ({
       <Text
         style={[
           styles.categoryNameText,
+          isSelected ? styles.categoryNameSelected : styles.categoryNameDefault,
           {
             color: isSelected ? colors.primary : colors.textPrimary,
-            fontWeight: isSelected ? '800' : '600',
           },
         ]}
         numberOfLines={2}
@@ -154,7 +153,7 @@ export const CategoryList: React.FC<CategoryListProps> = ({
   return (
     <View style={styles.wrapper}>
       {/* Section Header */}
-      <View style={[styles.headerRow, { paddingHorizontal: 16 }]}>
+      <View style={styles.headerRow}>
         <TouchableOpacity
           onPress={onViewAllCategories}
           disabled={!onViewAllCategories}
@@ -187,7 +186,7 @@ export const CategoryList: React.FC<CategoryListProps> = ({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={[styles.container, { paddingHorizontal: 16 }]}
+        contentContainerStyle={styles.container}
       >
         {displayCategories.map(category => {
           const isSelected =
@@ -215,6 +214,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 16,
     marginBottom: 10,
   },
   headingLeft: {
@@ -252,6 +252,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     paddingVertical: 4,
+    paddingHorizontal: 16,
     gap: 12,
   },
   categoryItem: {
@@ -271,6 +272,17 @@ const styles = StyleSheet.create({
     elevation: 2.5,
     padding: 3,
     marginBottom: 7,
+  },
+  imagePodSelected: {
+    borderWidth: 2,
+    shadowOpacity: 0.22,
+  },
+  imagePodDefault: {
+    borderWidth: 1,
+    shadowOpacity: 0.05,
+  },
+  shadowNeutral: {
+    shadowColor: '#000',
   },
   categoryImage: {
     width: '100%',
@@ -294,6 +306,12 @@ const styles = StyleSheet.create({
     lineHeight: 15.5,
     height: 31,
     marginTop: 1,
+  },
+  categoryNameSelected: {
+    fontWeight: '800',
+  },
+  categoryNameDefault: {
+    fontWeight: '600',
   },
 });
 

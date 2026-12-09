@@ -78,7 +78,7 @@ const CategoryGridCard: React.FC<CategoryGridCardProps> = ({ item, onPress }) =>
 
         {/* Product Count Pill */}
         {productCount > 0 && (
-          <View style={[styles.countBadgeOverlay, { backgroundColor: 'rgba(0, 0, 0, 0.65)' }]}>
+          <View style={styles.countBadgeOverlay}>
             <Text style={styles.countBadgeOverlayText}>{productCount} items</Text>
           </View>
         )}
@@ -244,7 +244,7 @@ export const CategoriesScreen: React.FC<CategoriesScreenProps> = ({
             },
           ]}
         >
-          <Ionicons name="search-outline" size={18} color={colors.primary} style={{ marginRight: 8 }} />
+          <Ionicons name="search-outline" size={18} color={colors.primary} style={styles.searchIcon} />
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -284,7 +284,7 @@ export const CategoriesScreen: React.FC<CategoriesScreenProps> = ({
             >
               <Skeleton width="100%" height={CATEGORY_IMAGE_HEIGHT} borderRadius={0} />
               <View style={styles.cardInfo}>
-                <Skeleton width="80%" height={14} borderRadius={4} style={{ marginBottom: 6 }} />
+                <Skeleton width="80%" height={14} borderRadius={4} style={styles.skelTitleLine} />
                 <Skeleton width="45%" height={12} borderRadius={4} />
               </View>
             </View>
@@ -360,7 +360,7 @@ export const CategoriesScreen: React.FC<CategoriesScreenProps> = ({
             style={styles.viewCartButton}
           >
             <Text style={[styles.viewCartText, { color: colors.onPrimary }]}>View Cart</Text>
-            <Ionicons name="cart" size={16} color={colors.onPrimary} style={{ marginLeft: 6 }} />
+            <Ionicons name="cart" size={16} color={colors.onPrimary} style={styles.viewCartIcon} />
             <Ionicons name="chevron-forward" size={14} color={colors.onPrimary} />
           </TouchableOpacity>
         </View>
@@ -505,6 +505,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 8,
     right: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
     paddingHorizontal: 7,
     paddingVertical: 2.5,
     borderRadius: 6,
@@ -618,6 +619,15 @@ const styles = StyleSheet.create({
   viewCartText: {
     fontSize: 13,
     fontWeight: '800',
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  skelTitleLine: {
+    marginBottom: 6,
+  },
+  viewCartIcon: {
+    marginLeft: 6,
   },
 });
 
