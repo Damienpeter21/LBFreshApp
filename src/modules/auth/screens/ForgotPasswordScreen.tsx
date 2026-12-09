@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -32,7 +33,16 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
 
   const [email, setEmail] = useState('');
   const [isSubmitted, setIsSubmitted] = useState(false);
-  const { forgotPassword, isLoading, error } = useAuth();
+  const { forgotPassword, isLoading, error, clearError } = useAuth();
+
+  useFocusEffect(
+    useCallback(() => {
+      clearError();
+      return () => {
+        clearError();
+      };
+    }, [clearError]),
+  );
 
   const handleResetPassword = async () => {
     if (!email) return;
@@ -133,7 +143,10 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
               iconName="mail-outline"
               placeholder="name@example.com"
               value={email}
-              onChangeText={setEmail}
+              onChangeText={text => {
+                setEmail(text);
+                if (error) clearError();
+              }}
               autoCapitalize="none"
               keyboardType="email-address"
               error={error || undefined}

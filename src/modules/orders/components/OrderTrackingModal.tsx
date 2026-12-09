@@ -183,7 +183,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     Order Confirmed & Payment Verified
                   </Text>
                   <Text style={[styles.stepTime, { color: colors.textSecondary }]}>
-                    {order.time || 'Confirmed'} • Odoo Verified Order
+                    {order.time || 'Confirmed'} • Verified Order
                   </Text>
                 </View>
               </View>

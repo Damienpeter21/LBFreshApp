@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -36,6 +37,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [password, setPassword] = useState('');
   const [showGooglePicker, setShowGooglePicker] = useState(false);
   const { login, loginWithGoogle, isLoading, error, clearError } = useAuth();
+
+  useFocusEffect(
+    useCallback(() => {
+      clearError();
+      return () => {
+        clearError();
+      };
+    }, [clearError]),
+  );
 
   const handleLogin = async () => {
     if (!email || !password) return;

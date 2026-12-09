@@ -219,11 +219,6 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({
                 <Skeleton width={110} height={20} borderRadius={6} />
                 <Skeleton width={85} height={22} borderRadius={12} />
               </View>
-              <View style={styles.skeletonThumbsRow}>
-                <Skeleton width={48} height={48} borderRadius={10} />
-                <Skeleton width={48} height={48} borderRadius={10} />
-                <Skeleton width={48} height={48} borderRadius={10} />
-              </View>
               <Skeleton width="80%" height={16} borderRadius={4} style={styles.skeletonTitleLine} />
               <Skeleton width="50%" height={14} borderRadius={4} style={styles.skeletonSubLine} />
               <View style={styles.skeletonFooter}>
@@ -384,12 +379,8 @@ const styles = StyleSheet.create({
   countBadgeLight: {
     backgroundColor: 'rgba(0, 0, 0, 0.06)',
   },
-  skeletonThumbsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginVertical: 14,
-  },
   skeletonTitleLine: {
+    marginTop: 14,
     marginBottom: 8,
   },
   skeletonSubLine: {

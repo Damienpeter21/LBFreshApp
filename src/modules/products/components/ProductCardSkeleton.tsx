@@ -31,7 +31,7 @@ export const ProductCardSkeleton: React.FC<ProductCardSkeletonProps> = ({
       {/* Image Skeleton Box */}
       <Skeleton
         width="100%"
-        height={cardWidth * 0.72}
+        height={112}
         borderRadius={borderRadius.sm}
         style={styles.imageSkeleton}
       />
@@ -63,7 +63,7 @@ export const ProductCardSkeleton: React.FC<ProductCardSkeletonProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    height: 280,
+    height: 294,
     borderWidth: 1,
     marginVertical: 4,
     marginBottom: 12,

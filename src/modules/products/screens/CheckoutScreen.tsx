@@ -713,12 +713,17 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
               <View style={[styles.couponInputWrapper, { borderColor: colors.border, backgroundColor: colors.surfaceVariant }]}>
                 <TextInput
                   style={[styles.couponTextInput, { color: colors.textPrimary }]}
-                  placeholder="Enter coupon code (e.g. 044e-9c16-490a)"
+                  placeholder="Enter coupon code"
                   placeholderTextColor={colors.textTertiary}
                   value={couponCodeInput}
                   onChangeText={setCouponCodeInput}
                   autoCapitalize="none"
                   autoCorrect={false}
+                  multiline={false}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                  returnKeyType="done"
+                  onSubmitEditing={() => handleApplyCoupon()}
                 />
                 <TouchableOpacity
                   onPress={() => handleApplyCoupon()}
@@ -1286,15 +1291,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: 8,
     borderWidth: 1,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 4,
+    minHeight: 46,
     marginTop: 8,
   },
   couponTextInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '600',
-    paddingVertical: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 0,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   applyCouponBtn: {
     paddingHorizontal: 14,

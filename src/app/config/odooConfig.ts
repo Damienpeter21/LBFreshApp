@@ -69,7 +69,7 @@ export async function callOdooRpc<T = any>(
       const message =
         err.data?.message ||
         err.message ||
-        `Odoo RPC Error in ${model}.${method}`;
+        `Server request failed (${model}.${method})`;
       console.warn(`[Odoo RPC Error] ${model}.${method}:`, message);
       throw new Error(message);
     }
@@ -120,7 +120,7 @@ export async function callOdooCustomApi<T = any>(
       const message =
         err.data?.message ||
         err.message ||
-        `Odoo Custom API Error at ${cleanEndpoint}`;
+        `Server request failed (${cleanEndpoint})`;
       console.warn(`[Odoo API Error] ${cleanEndpoint}:`, message);
       throw new Error(message);
     }

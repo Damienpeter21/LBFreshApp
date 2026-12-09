@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   ActivityIndicator,
   FlatList,
@@ -560,6 +561,18 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
       }
     }
   }, [isEditing]);
+
+  // Clear validation errors automatically when navigating away or back
+  useFocusEffect(
+    useCallback(() => {
+      setErrors({});
+      setFocusedField(null);
+      return () => {
+        setErrors({});
+        setFocusedField(null);
+      };
+    }, []),
+  );
 
   // Form Validation
   const validate = () => {

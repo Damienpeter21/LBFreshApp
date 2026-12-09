@@ -1066,7 +1066,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
         >
           <Ionicons name="lock-closed" size={18} color={colors.primary} style={styles.mr8} />
           <Text style={[styles.trustCardText, { color: colors.textSecondary }]}>
-            Safe and seamless checkout powered by Razorpay 256-Bit Encryption and Odoo Accounting.
+            Safe and seamless checkout powered by Razorpay 256-Bit Encryption.
           </Text>
         </View>
       </ScrollView>

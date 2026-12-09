@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -36,7 +37,18 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
 
-  const { resetPassword, isLoading, error } = useAuth();
+  const { resetPassword, isLoading, error, clearError } = useAuth();
+
+  useFocusEffect(
+    useCallback(() => {
+      setValidationError(null);
+      clearError();
+      return () => {
+        setValidationError(null);
+        clearError();
+      };
+    }, [clearError]),
+  );
 
   const handleReset = async () => {
     setValidationError(null);
@@ -132,7 +144,7 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({
               Password Reset Complete!
             </Text>
             <Text style={[styles.successText, { color: colors.textSecondary }]}>
-              Your account password request for <Text style={[styles.successEmailBold, { color: colors.textPrimary }]}>{email}</Text> has been processed successfully by Odoo. You can now sign in.
+              Your account password request for <Text style={[styles.successEmailBold, { color: colors.textPrimary }]}>{email}</Text> has been processed successfully. You can now sign in.
             </Text>
             <AuthButton
               title="Proceed to Sign In"
@@ -156,7 +168,11 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({
               iconName="mail-outline"
               placeholder="name@example.com"
               value={email}
-              onChangeText={setEmail}
+              onChangeText={text => {
+                setEmail(text);
+                if (validationError) setValidationError(null);
+                if (error) clearError();
+              }}
               autoCapitalize="none"
               keyboardType="email-address"
             />
@@ -166,7 +182,11 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({
               iconName="lock-closed-outline"
               placeholder="Enter new password (optional)"
               value={newPassword}
-              onChangeText={setNewPassword}
+              onChangeText={text => {
+                setNewPassword(text);
+                if (validationError) setValidationError(null);
+                if (error) clearError();
+              }}
               secureTextEntry
             />
 
@@ -175,7 +195,11 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({
               iconName="shield-checkmark-outline"
               placeholder="Re-enter new password"
               value={confirmPassword}
-              onChangeText={setConfirmPassword}
+              onChangeText={text => {
+                setConfirmPassword(text);
+                if (validationError) setValidationError(null);
+                if (error) clearError();
+              }}
               secureTextEntry
               error={validationError || error || undefined}
             />

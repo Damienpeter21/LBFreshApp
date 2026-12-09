@@ -554,7 +554,7 @@ export class AuthService {
    * Requests password reset using Postman "POST Forgot Password" endpoint
    */
   static async forgotPassword(email: string): Promise<boolean> {
-    const trimmedEmail = (email ?? '').trim();
+    const trimmedEmail = (email ?? '').trim().toLowerCase();
     if (!trimmedEmail) {
       throw new Error('Email is required');
     }
@@ -563,13 +563,15 @@ export class AuthService {
       await callOdooRpc(
         'res.users',
         'reset_password',
-        [trimmedEmail],
-        {},
-        { uid: 1, password: '' },
+        [[], trimmedEmail],
       );
       return true;
     } catch (error: any) {
-      console.error('Error in AuthService.forgotPassword:', error);
+      console.warn('AuthService.forgotPassword notice:', error?.message || error);
+      const msg = String(error?.message || '');
+      if (msg.toLowerCase().includes('no account found')) {
+        throw new Error('No account found for this email address.');
+      }
       throw error instanceof Error
         ? error
         : new Error('Password reset request failed. Please try again.');
@@ -577,10 +579,10 @@ export class AuthService {
   }
 
   /**
-   * Resets password using Postman "POST Reset Password" endpoint
+   * Resets password using server password reset RPC
    */
   static async resetPassword(email: string): Promise<boolean> {
-    const trimmedEmail = (email ?? '').trim();
+    const trimmedEmail = (email ?? '').trim().toLowerCase();
     if (!trimmedEmail) {
       throw new Error('Email is required');
     }
@@ -589,11 +591,15 @@ export class AuthService {
       await callOdooRpc(
         'res.users',
         'reset_password',
-        [[trimmedEmail]],
+        [[], trimmedEmail],
       );
       return true;
     } catch (error: any) {
-      console.error('Error in AuthService.resetPassword:', error);
+      console.warn('AuthService.resetPassword notice:', error?.message || error);
+      const msg = String(error?.message || '');
+      if (msg.toLowerCase().includes('no account found')) {
+        throw new Error('No account found for this email address.');
+      }
       throw error instanceof Error
         ? error
         : new Error('Password reset request failed. Please try again.');

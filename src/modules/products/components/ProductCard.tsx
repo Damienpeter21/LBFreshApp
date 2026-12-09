@@ -325,11 +325,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <TouchableOpacity
             activeOpacity={0.8}
             onPress={handleAdd}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
             style={[
               styles.addButton,
               {
                 borderColor: colors.primary,
-                backgroundColor: colors.surface,
+                backgroundColor: `${colors.primary}0D`,
                 borderRadius: borderRadius.sm,
               },
             ]}
@@ -346,11 +347,21 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               },
             ]}
           >
-            <TouchableOpacity onPress={handleDecrement} style={styles.stepperBtn} activeOpacity={0.7}>
+            <TouchableOpacity
+              onPress={handleDecrement}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 4 }}
+              style={styles.stepperBtn}
+              activeOpacity={0.7}
+            >
               <Ionicons name="remove" size={14} color={colors.onPrimary} />
             </TouchableOpacity>
             <Text style={[styles.quantityText, { color: colors.onPrimary }]}>{quantity}</Text>
-            <TouchableOpacity onPress={handleIncrement} style={styles.stepperBtn} activeOpacity={0.7}>
+            <TouchableOpacity
+              onPress={handleIncrement}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
+              style={styles.stepperBtn}
+              activeOpacity={0.7}
+            >
               <Ionicons name="add" size={14} color={colors.onPrimary} />
             </TouchableOpacity>
           </View>
@@ -362,7 +373,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    height: 280,
+    height: 294,
     borderWidth: 1,
     marginVertical: 4,
     position: 'relative',
@@ -378,8 +389,8 @@ const styles = StyleSheet.create({
     left: 8,
     backgroundColor: '#DC2626',
     paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    paddingVertical: 2.5,
+    borderRadius: 5,
     zIndex: 2,
   },
   discountText: {
@@ -392,10 +403,10 @@ const styles = StyleSheet.create({
     height: 112,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 8,
     overflow: 'hidden',
     position: 'relative',
-    padding: 4,
+    padding: 6,
   },
   wishlistHeartBtn: {
     position: 'absolute',
@@ -417,7 +428,6 @@ const styles = StyleSheet.create({
   productImage: {
     width: '100%',
     height: '100%',
-    // resizeMode="contain" is set inline; width/height fill the padded container
   },
   placeholderBox: {
     justifyContent: 'center',
@@ -443,7 +453,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     height: 20,
-    marginBottom: 4,
+    marginBottom: 5,
   },
   timerBadge: {
     flexDirection: 'row',
@@ -473,7 +483,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     lineHeight: 17,
     height: 34,
-    marginBottom: 2,
+    marginBottom: 3,
   },
   unit: {
     fontSize: 11.5,
@@ -485,13 +495,13 @@ const styles = StyleSheet.create({
   categorySlot: {
     height: 18,
     justifyContent: 'center',
-    marginBottom: 6,
+    marginBottom: 8,
   },
   categoryPill: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 5,
+    paddingHorizontal: 6,
     paddingVertical: 1.5,
-    borderRadius: 3,
+    borderRadius: 4,
     maxWidth: '100%',
   },
   categoryText: {
@@ -506,38 +516,41 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 'auto',
     paddingTop: 4,
-    minHeight: 34,
+    minHeight: 38,
   },
   priceContainer: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 4,
-    marginRight: 6,
+    flexDirection: 'column',
+    justifyContent: 'center',
+    marginRight: 8,
   },
   price: {
-    fontSize: 15.5,
+    fontSize: 15,
     fontWeight: '800',
+    lineHeight: 19,
   },
   originalPrice: {
-    fontSize: 11.5,
+    fontSize: 11,
+    lineHeight: 14,
     textDecorationLine: 'line-through',
+    marginTop: 1,
   },
   addButton: {
-    height: 30,
-    minWidth: 64,
-    paddingHorizontal: 12,
-    borderWidth: 1.5,
+    height: 32,
+    minWidth: 66,
+    paddingHorizontal: 14,
+    borderWidth: 1.4,
     alignItems: 'center',
     justifyContent: 'center',
   },
   addButtonText: {
     fontSize: 12.5,
     fontWeight: '800',
+    letterSpacing: 0.3,
   },
   stepperContainer: {
-    height: 30,
-    minWidth: 64,
+    height: 32,
+    minWidth: 68,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

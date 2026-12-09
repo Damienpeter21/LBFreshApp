@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { AUTH_STORAGE_KEYS, setOnSessionExpired } from '../../../app/config';
 import { storage } from '../../../storage';
 import { AuthService, AuthUser, LoginPayload, RegisterPayload } from '../services/authService';
@@ -153,9 +153,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const clearError = () => {
+  const clearError = useCallback(() => {
     setError(null);
-  };
+  }, []);
 
   const logout = async (): Promise<void> => {
     setIsLoading(true);

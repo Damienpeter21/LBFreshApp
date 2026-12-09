@@ -1,5 +1,6 @@
 import React from 'react';
 import { createStackNavigator } from '@react-navigation/stack';
+import { useAuth } from '../modules/auth/hooks/useAuth';
 import {
   ForgotPasswordScreen,
   LoginScreen,
@@ -19,12 +20,22 @@ export const AuthNavigator: React.FC<AuthNavigatorProps> = ({
   onFinishAuth,
   onClose,
 }) => {
+  const { clearError } = useAuth();
+
   return (
     <Stack.Navigator
       initialRouteName="Login"
       screenOptions={{
         headerShown: false,
         cardStyle: { backgroundColor: '#F8F9FA' },
+      }}
+      screenListeners={{
+        focus: () => {
+          clearError();
+        },
+        blur: () => {
+          clearError();
+        },
       }}
     >
       <Stack.Screen name="Login">
@@ -81,7 +92,6 @@ export const AuthNavigator: React.FC<AuthNavigatorProps> = ({
           <ResetPasswordScreen
             initialEmail={props.route.params?.email}
             onNavigateToLogin={() => props.navigation.navigate('Login')}
-            onResetSuccess={() => props.navigation.navigate('Login')}
           />
         )}
       </Stack.Screen>

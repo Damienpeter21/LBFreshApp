@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -50,6 +51,19 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   const [showGooglePicker, setShowGooglePicker] = useState(false);
 
   const { register, loginWithGoogle, isLoading, error, clearError } = useAuth();
+
+  useFocusEffect(
+    useCallback(() => {
+      setValidationError(null);
+      setPhoneError(null);
+      clearError();
+      return () => {
+        setValidationError(null);
+        setPhoneError(null);
+        clearError();
+      };
+    }, [clearError]),
+  );
 
   // Validate mobile number format: 10 digits starting with 6, 7, 8, or 9
   const validatePhone = (value: string): boolean => {

@@ -6,9 +6,7 @@ import {
   View,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { SmartImage } from '../../../components';
 import { useTheme } from '../../../theme';
-import { resolveProductImageUrls } from '../../products/utils/productMapper';
 import { Order } from '../types';
 
 interface OrderCardProps {
@@ -143,10 +141,6 @@ export const OrderCard: React.FC<OrderCardProps> = ({
     .map(i => i.product.name)
     .join(', ');
 
-  const previewItems = order.items.slice(0, 4);
-  const remainingThumbCount = order.items.length - 4;
-  const isSingleItemOrder = order.items.length <= 1;
-
   // Format order number cleanly without double ##
   const cleanOrderNumber = order.orderNumber.replace(/^#+/, '');
 
@@ -197,261 +191,85 @@ export const OrderCard: React.FC<OrderCardProps> = ({
         </View>
       </View>
 
-      {/* 2. Middle Content Section */}
-      {isSingleItemOrder ? (
-        /* ── Case A: Single Item Order (Side-by-side layout: Image on left, full details on right) ── */
-        <View style={styles.sideBySideRow}>
-          {/* Left: 66x66 Product Thumbnail */}
+      {/* 2. Middle Content Section (Clean text-first presentation without image thumbnails) */}
+      <View style={styles.detailsSection}>
+        <View style={styles.primaryTitleRow}>
+          <Text
+            style={[styles.productTitleText, { color: colors.textPrimary }]}
+            numberOfLines={2}
+          >
+            {primaryItem ? primaryItem.product.name : 'Grocery Items'}
+          </Text>
+          {primaryItem && primaryItem.quantity > 1 && additionalItemsCount === 0 ? (
+            <View
+              style={[
+                styles.qtyUnitsPill,
+                { backgroundColor: colors.surfaceVariant, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.qtyUnitsText, { color: colors.textPrimary }]}>
+                x{primaryItem.quantity}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        {additionalItemsCount > 0 ? (
+          <Text
+            style={[styles.otherItemsText, { color: colors.textSecondary }]}
+            numberOfLines={1}
+          >
+            + {additionalItemsCount} other {additionalItemsCount === 1 ? 'item' : 'items'} ({otherItemsSummary})
+          </Text>
+        ) : primaryItem?.product?.unit ? (
+          <Text style={[styles.productUnitText, { color: colors.textSecondary }]}>
+            {primaryItem.product.unit}
+          </Text>
+        ) : null}
+
+        {/* Meta Tags Row */}
+        <View style={styles.metaBadgeRow}>
           <View
             style={[
-              styles.singleThumbBox,
-              {
-                backgroundColor: colors.surfaceVariant,
-                borderColor: colors.border,
-                borderRadius: borderRadius.lg,
-              },
+              styles.metaChip,
+              { backgroundColor: colors.surfaceVariant },
             ]}
           >
-            {(() => {
-              const { primary, fallback } = resolveProductImageUrls(primaryItem?.product);
-              return (
-                <SmartImage
-                  uri={primary}
-                  fallbackUri={fallback}
-                  style={[styles.singleThumbImage, { borderRadius: borderRadius.lg }]}
-                  containerStyle={styles.singleThumbPlaceholder}
-                  resizeMode="cover"
-                  fallbackComponent={
-                    <View style={styles.singleThumbPlaceholder}>
-                      <Ionicons name="basket-outline" size={26} color={colors.primary} />
-                    </View>
-                  }
-                />
-              );
-            })()}
-            {primaryItem && primaryItem.quantity > 1 && (
-              <View
-                style={[
-                  styles.thumbQtyPill,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <Text style={[styles.thumbQtyText, { color: colors.textPrimary }]}>
-                  x{primaryItem.quantity}
-                </Text>
-              </View>
-            )}
-          </View>
-
-          {/* Right: Product Title, Unit, Meta Chips, and Delivery Address */}
-          <View style={styles.sideBySideDetails}>
-            <View style={styles.primaryTitleRow}>
-              <Text
-                style={[styles.productTitleText, { color: colors.textPrimary }]}
-                numberOfLines={2}
-              >
-                {primaryItem ? primaryItem.product.name : 'Grocery Item'}
-              </Text>
-              {primaryItem && primaryItem.quantity > 1 && (
-                <View
-                  style={[
-                    styles.qtyUnitsPill,
-                    { backgroundColor: colors.surfaceVariant, borderColor: colors.border },
-                  ]}
-                >
-                  <Text style={[styles.qtyUnitsText, { color: colors.textPrimary }]}>
-                    {primaryItem.quantity} units
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {primaryItem?.product?.unit && (
-              <Text style={[styles.productUnitText, { color: colors.textSecondary }]}>
-                {primaryItem.product.unit}
-              </Text>
-            )}
-
-            {/* Meta Tags Row */}
-            <View style={styles.metaBadgeRow}>
-              <View
-                style={[
-                  styles.metaChip,
-                  { backgroundColor: colors.surfaceVariant },
-                ]}
-              >
-                <Ionicons name="cart-outline" size={12} color={colors.textSecondary} />
-                <Text style={[styles.metaChipText, { color: colors.textSecondary }]}>
-                  {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}
-                </Text>
-              </View>
-
-              <View
-                style={[
-                  styles.metaChip,
-                  { backgroundColor: colors.surfaceVariant },
-                ]}
-              >
-                <Ionicons name="card-outline" size={12} color={colors.textSecondary} />
-                <Text style={[styles.metaChipText, { color: colors.textSecondary }]}>
-                  {order.paymentMode}
-                </Text>
-              </View>
-            </View>
-
-            {/* Address Row */}
-            <View style={styles.addressLineContainer}>
-              <Ionicons
-                name="location-sharp"
-                size={12}
-                color={colors.primary}
-                style={styles.addressPinIcon}
-              />
-              <Text
-                style={[styles.addressLine, { color: colors.textSecondary }]}
-                numberOfLines={1}
-              >
-                {order.deliveryAddress}
-              </Text>
-            </View>
-          </View>
-        </View>
-      ) : (
-        /* ── Case B: Multiple Items Order (Thumbnails strip + full width description) ── */
-        <View style={styles.multiItemSection}>
-          <View style={styles.thumbnailStrip}>
-            {previewItems.map((it, idx) => (
-              <View
-                key={idx}
-                style={[
-                  styles.multiThumbBox,
-                  {
-                    backgroundColor: colors.surfaceVariant,
-                    borderColor: colors.border,
-                    borderRadius: borderRadius.md,
-                  },
-                ]}
-              >
-                {(() => {
-                  const { primary, fallback } = resolveProductImageUrls(it.product);
-                  return (
-                    <SmartImage
-                      uri={primary}
-                      fallbackUri={fallback}
-                      style={[styles.multiThumbImage, { borderRadius: borderRadius.md }]}
-                      containerStyle={styles.singleThumbPlaceholder}
-                      resizeMode="cover"
-                      fallbackComponent={
-                        <View style={styles.singleThumbPlaceholder}>
-                          <Ionicons name="basket-outline" size={18} color={colors.primary} />
-                        </View>
-                      }
-                    />
-                  );
-                })()}
-                {it.quantity > 1 && (
-                  <View
-                    style={[
-                      styles.thumbQtyPill,
-                      {
-                        backgroundColor: colors.surface,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.thumbQtyText, { color: colors.textPrimary }]}>
-                      x{it.quantity}
-                    </Text>
-                  </View>
-                )}
-              </View>
-            ))}
-
-            {remainingThumbCount > 0 && (
-              <View
-                style={[
-                  styles.moreThumbBadge,
-                  {
-                    backgroundColor: colors.surfaceVariant,
-                    borderColor: colors.border,
-                    borderRadius: borderRadius.md,
-                  },
-                ]}
-              >
-                <Text style={[styles.moreThumbText, { color: colors.primary }]}>
-                  +{remainingThumbCount}
-                </Text>
-                <Text style={[styles.moreThumbSub, { color: colors.textSecondary }]}>
-                  more
-                </Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.multiItemDetails}>
-            <Text
-              style={[styles.productTitleText, { color: colors.textPrimary }]}
-              numberOfLines={1}
-            >
-              {primaryItem ? primaryItem.product.name : 'Grocery Items'}
+            <Ionicons name="cart-outline" size={12} color={colors.textSecondary} />
+            <Text style={[styles.metaChipText, { color: colors.textSecondary }]}>
+              {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}
             </Text>
-            {additionalItemsCount > 0 && (
-              <Text
-                style={[styles.otherItemsText, { color: colors.textSecondary }]}
-                numberOfLines={1}
-              >
-                + {additionalItemsCount} other items ({otherItemsSummary})
-              </Text>
-            )}
+          </View>
 
-            {/* Meta Tags Row */}
-            <View style={styles.metaBadgeRow}>
-              <View
-                style={[
-                  styles.metaChip,
-                  { backgroundColor: colors.surfaceVariant },
-                ]}
-              >
-                <Ionicons name="cart-outline" size={12} color={colors.textSecondary} />
-                <Text style={[styles.metaChipText, { color: colors.textSecondary }]}>
-                  {order.itemCount} items
-                </Text>
-              </View>
-
-              <View
-                style={[
-                  styles.metaChip,
-                  { backgroundColor: colors.surfaceVariant },
-                ]}
-              >
-                <Ionicons name="card-outline" size={12} color={colors.textSecondary} />
-                <Text style={[styles.metaChipText, { color: colors.textSecondary }]}>
-                  {order.paymentMode}
-                </Text>
-              </View>
-            </View>
-
-            {/* Address Row */}
-            <View style={styles.addressLineContainer}>
-              <Ionicons
-                name="location-sharp"
-                size={12}
-                color={colors.primary}
-                style={styles.addressPinIcon}
-              />
-              <Text
-                style={[styles.addressLine, { color: colors.textSecondary }]}
-                numberOfLines={1}
-              >
-                {order.deliveryAddress}
-              </Text>
-            </View>
+          <View
+            style={[
+              styles.metaChip,
+              { backgroundColor: colors.surfaceVariant },
+            ]}
+          >
+            <Ionicons name="card-outline" size={12} color={colors.textSecondary} />
+            <Text style={[styles.metaChipText, { color: colors.textSecondary }]}>
+              {order.paymentMode}
+            </Text>
           </View>
         </View>
-      )}
+
+        {/* Address Row */}
+        <View style={styles.addressLineContainer}>
+          <Ionicons
+            name="location-sharp"
+            size={12}
+            color={colors.primary}
+            style={styles.addressPinIcon}
+          />
+          <Text
+            style={[styles.addressLine, { color: colors.textSecondary }]}
+            numberOfLines={1}
+          >
+            {order.deliveryAddress}
+          </Text>
+        </View>
+      </View>
 
       {/* 3. Bottom Footer: Price, Savings & "View Details" Button */}
       <View style={[styles.footerRow, { borderTopColor: colors.divider }]}>
@@ -559,32 +377,8 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '800',
   },
-
-  /* ── Side-by-side Presentation for Single Item Orders ── */
-  sideBySideRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+  detailsSection: {
     paddingVertical: 12,
-  },
-  singleThumbBox: {
-    width: 66,
-    height: 66,
-    borderWidth: 1,
-    position: 'relative',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  singleThumbImage: {
-    width: '100%',
-    height: '100%',
-  },
-  singleThumbPlaceholder: {
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sideBySideDetails: {
-    flex: 1,
-    marginLeft: 12,
   },
   primaryTitleRow: {
     flexDirection: 'row',
@@ -613,74 +407,16 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '700',
   },
-
-  /* ── Multiple Items Presentation ── */
-  multiItemSection: {
-    paddingVertical: 10,
-  },
-  thumbnailStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingBottom: 8,
-  },
-  multiThumbBox: {
-    width: 50,
-    height: 50,
-    borderWidth: 1,
-    position: 'relative',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  multiThumbImage: {
-    width: '100%',
-    height: '100%',
-  },
-  moreThumbBadge: {
-    width: 50,
-    height: 50,
-    borderWidth: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  moreThumbText: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    lineHeight: 14,
-  },
-  moreThumbSub: {
-    fontSize: 8.5,
-    fontWeight: '600',
-  },
-  multiItemDetails: {
-    marginTop: 2,
-  },
   otherItemsText: {
     fontSize: 12,
     marginTop: 3,
     fontWeight: '500',
   },
-
-  /* ── Common Meta & Address Rows ── */
-  thumbQtyPill: {
-    position: 'absolute',
-    bottom: -4,
-    right: -4,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 8,
-    borderWidth: 1,
-    elevation: 1,
-  },
-  thumbQtyText: {
-    fontSize: 9.5,
-    fontWeight: '800',
-  },
   metaBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 6,
+    marginTop: 8,
   },
   metaChip: {
     flexDirection: 'row',
@@ -697,15 +433,13 @@ const styles = StyleSheet.create({
   addressLineContainer: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    marginTop: 6,
+    marginTop: 7,
   },
   addressLine: {
     fontSize: 11.5,
     flex: 1,
     fontWeight: '500',
   },
-
-  /* ── Footer Row ── */
   footerRow: {
     flexDirection: 'row',
     alignItems: 'center',
