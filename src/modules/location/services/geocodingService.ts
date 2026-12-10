@@ -161,13 +161,15 @@ export const reverseGeocodeCoordinates = async (
 };
 
 /**
- * Forward geocodes an address or query string to exact latitude/longitude using Google Maps Geocoding API.
+ * Forward geocodes an address or query string to up to `limit` structured location candidates
+ * using Google Maps Geocoding API (supporting streets, landmarks, buildings, and pincodes).
  */
-export const forwardGeocodeAddress = async (
+export const searchAddressResults = async (
   query: string,
-): Promise<Partial<UserLocation> | null> => {
+  limit = 5,
+): Promise<Array<Partial<UserLocation>>> => {
   const trimmedQuery = (query || '').trim();
-  if (!trimmedQuery) return null;
+  if (!trimmedQuery) return [];
 
   for (const key of getGoogleKeys()) {
     try {
@@ -184,25 +186,42 @@ export const forwardGeocodeAddress = async (
       if (response.ok) {
         const data = await response.json();
         if (data.status === 'OK' && Array.isArray(data.results) && data.results.length > 0) {
-          const result = data.results[0];
-          const lat = result.geometry?.location?.lat;
-          const lng = result.geometry?.location?.lng;
-          if (!isValidCoords({ latitude: lat, longitude: lng })) {
-            return null;
-          }
-          return parseGoogleGeocodeResult(
-            result,
-            { latitude: Number(lat), longitude: Number(lng) },
-            trimmedQuery,
-          );
+          return data.results
+            .slice(0, limit)
+            .map((result: any) => {
+              const lat = result.geometry?.location?.lat;
+              const lng = result.geometry?.location?.lng;
+              if (!isValidCoords({ latitude: lat, longitude: lng })) {
+                return null;
+              }
+              return parseGoogleGeocodeResult(
+                result,
+                { latitude: Number(lat), longitude: Number(lng) },
+                trimmedQuery,
+              );
+            })
+            .filter(Boolean) as Array<Partial<UserLocation>>;
+        }
+        if (data.status === 'ZERO_RESULTS') {
+          return [];
         }
       }
     } catch (err) {
-      console.warn('Google forward geocoding attempt error:', err);
+      console.warn('Google address candidate search error:', err);
     }
   }
 
-  return null;
+  return [];
+};
+
+/**
+ * Forward geocodes an address or query string to exact latitude/longitude using Google Maps Geocoding API.
+ */
+export const forwardGeocodeAddress = async (
+  query: string,
+): Promise<Partial<UserLocation> | null> => {
+  const results = await searchAddressResults(query, 1);
+  return results.length > 0 ? results[0] : null;
 };
 
 export default reverseGeocodeCoordinates;

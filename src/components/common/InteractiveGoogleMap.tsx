@@ -60,10 +60,12 @@ export interface MapCoordinates {
 }
 
 export interface InteractiveGoogleMapRef {
-  recenter: (lat?: number, lon?: number) => void;
+  recenter: (lat?: number, lon?: number, targetZoom?: number) => void;
   setMapType: (type: 'roadmap' | 'satellite' | 'hybrid' | 'terrain') => void;
   searchAddress: (query: string) => void;
   setCenter: (lat: number, lon: number, zoom?: number) => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
 }
 
 export interface InteractiveGoogleMapProps {
@@ -82,6 +84,15 @@ export interface InteractiveGoogleMapProps {
   style?: StyleProp<ViewStyle>;
 }
 
+const isValidCoord = (lat?: number, lon?: number): boolean =>
+  typeof lat === 'number' &&
+  typeof lon === 'number' &&
+  Number.isFinite(lat) &&
+  Number.isFinite(lon) &&
+  !(lat === 0 && lon === 0) &&
+  Math.abs(lat) <= 90 &&
+  Math.abs(lon) <= 180;
+
 export const InteractiveGoogleMap = React.forwardRef<
   InteractiveGoogleMapRef,
   InteractiveGoogleMapProps
@@ -98,21 +109,35 @@ export const InteractiveGoogleMap = React.forwardRef<
       height = '100%',
       style,
     },
-    ref
+    ref,
   ) => {
     const { colors, isDark } = useTheme();
 
-    const [currentLat, setCurrentLat] = useState<number>(
-      initialLocation?.latitude || 13.0827
-    );
-    const [currentLon, setCurrentLon] = useState<number>(
-      initialLocation?.longitude || 80.2707
-    );
+    const defaultLat = API_SETTINGS.defaultCoordinates?.latitude || 13.0827;
+    const defaultLon = API_SETTINGS.defaultCoordinates?.longitude || 80.2707;
+    const initLat = isValidCoord(initialLocation?.latitude, initialLocation?.longitude)
+      ? initialLocation!.latitude
+      : defaultLat;
+    const initLon = isValidCoord(initialLocation?.latitude, initialLocation?.longitude)
+      ? initialLocation!.longitude
+      : defaultLon;
+
+    const [currentLat, setCurrentLat] = useState<number>(initLat);
+    const [currentLon, setCurrentLon] = useState<number>(initLon);
     const [zoom, setZoom] = useState<number>(initialZoom);
     const [mapType, setMapTypeState] = useState<'roadmap' | 'satellite'>('roadmap');
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const [webViewError, setWebViewError] = useState<boolean>(false);
+    const [fallbackImgError, setFallbackImgError] = useState<boolean>(false);
+    const [fallbackRetryNonce, setFallbackRetryNonce] = useState<number>(0);
 
+    // Keep static initial coordinates for HTML generation so dragging NEVER remounts the WebView
+    const htmlSeedRef = useRef({
+      lat: initLat,
+      lon: initLon,
+      zoom: initialZoom,
+    });
+    const webViewReadyRef = useRef<boolean>(false);
     const webViewRef = useRef<any>(null);
     const zoomRef = useRef<number>(zoom);
     zoomRef.current = zoom;
@@ -121,8 +146,9 @@ export const InteractiveGoogleMap = React.forwardRef<
       longitude: currentLon,
     });
     centerRef.current = { latitude: currentLat, longitude: currentLon };
+    const onLocationSelectRef = useRef(onLocationSelect);
+    onLocationSelectRef.current = onLocationSelect;
 
-    // Google API Key with fallback
     const googleApiKey = (
       (API_SETTINGS as any).googleMap?.key ||
       GOOGLE_SETTINGS.mapsApiKey ||
@@ -131,74 +157,141 @@ export const InteractiveGoogleMap = React.forwardRef<
       .trim()
       .replace(/\.+$/, '');
 
-    // Synchronize props when initialLocation changes
+    const canUseWebView = Boolean(isWebViewNativeReady() && !webViewError && WebViewComponent);
+
+    // If WebView scripts hang or fail to initialize within 7s, fall back cleanly to pan-enabled map canvas
     useEffect(() => {
-      if (initialLocation?.latitude && initialLocation?.longitude) {
-        setCurrentLat(initialLocation.latitude);
-        setCurrentLon(initialLocation.longitude);
-      }
-    }, [initialLocation?.latitude, initialLocation?.longitude]);
+      if (!canUseWebView || !isLoading) return;
+      const timerId = setTimeout(() => {
+        if (!webViewReadyRef.current) {
+          setIsLoading(false);
+          setWebViewError(true);
+        }
+      }, 7000);
+      return () => clearTimeout(timerId);
+    }, [canUseWebView, isLoading]);
 
-    // Imperative ref methods
-    useImperativeHandle(ref, () => ({
-      recenter: (lat?: number, lon?: number) => {
-        const targetLat = lat ?? initialLocation?.latitude ?? 13.0827;
-        const targetLon = lon ?? initialLocation?.longitude ?? 80.2707;
-        setCurrentLat(targetLat);
-        setCurrentLon(targetLon);
-        setZoom(16);
-
-        if (webViewRef.current && isWebViewNativeReady() && !webViewError) {
-          webViewRef.current.injectJavaScript(`
-            if (window.setCenterLocation) {
-              window.setCenterLocation(${targetLat}, ${targetLon}, 16);
-            }
-            true;
-          `);
+    const injectToWebView = useCallback(
+      (script: string) => {
+        if (webViewRef.current && isWebViewNativeReady() && !webViewError && webViewReadyRef.current) {
+          webViewRef.current.injectJavaScript(`${script}\ntrue;`);
         }
       },
-      setMapType: (type: 'roadmap' | 'satellite' | 'hybrid' | 'terrain') => {
-        const gType = type === 'satellite' ? 'satellite' : 'roadmap';
-        setMapTypeState(gType);
-        if (webViewRef.current && isWebViewNativeReady() && !webViewError) {
-          webViewRef.current.injectJavaScript(`
+      [webViewError],
+    );
+
+    // Synchronize external initialLocation updates cleanly without remounting WebView
+    const extLat = initialLocation?.latitude;
+    const extLon = initialLocation?.longitude;
+    useEffect(() => {
+      if (!isValidCoord(extLat, extLon)) return;
+      const nextLat = extLat as number;
+      const nextLon = extLon as number;
+      if (
+        Math.abs(nextLat - centerRef.current.latitude) < 1e-6 &&
+        Math.abs(nextLon - centerRef.current.longitude) < 1e-6
+      ) {
+        return;
+      }
+      setCurrentLat(nextLat);
+      setCurrentLon(nextLon);
+      injectToWebView(`
+        if (window.setCenterLocationSilent) {
+          window.setCenterLocationSilent(${nextLat}, ${nextLon}, ${zoomRef.current});
+        }
+      `);
+    }, [extLat, extLon, injectToWebView]);
+
+    const handleZoomIn = useCallback(() => {
+      const nextZoom = Math.min(zoomRef.current + 1, 20);
+      setZoom(nextZoom);
+      injectToWebView(`
+        if (window.googleMap) {
+          window.googleMap.setZoom(Math.min((window.googleMap.getZoom() || ${nextZoom - 1}) + 1, 20));
+        }
+      `);
+    }, [injectToWebView]);
+
+    const handleZoomOut = useCallback(() => {
+      const nextZoom = Math.max(zoomRef.current - 1, 10);
+      setZoom(nextZoom);
+      injectToWebView(`
+        if (window.googleMap) {
+          window.googleMap.setZoom(Math.max((window.googleMap.getZoom() || ${nextZoom + 1}) - 1, 10));
+        }
+      `);
+    }, [injectToWebView]);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        recenter: (lat?: number, lon?: number, targetZoom = 17) => {
+          const targetLat = isValidCoord(lat, lon)
+            ? (lat as number)
+            : isValidCoord(initialLocation?.latitude, initialLocation?.longitude)
+            ? initialLocation!.latitude
+            : defaultLat;
+          const targetLon = isValidCoord(lat, lon)
+            ? (lon as number)
+            : isValidCoord(initialLocation?.latitude, initialLocation?.longitude)
+            ? initialLocation!.longitude
+            : defaultLon;
+          setCurrentLat(targetLat);
+          setCurrentLon(targetLon);
+          setZoom(targetZoom);
+          injectToWebView(`
+            if (window.setCenterLocationSilent) {
+              window.setCenterLocationSilent(${targetLat}, ${targetLon}, ${targetZoom});
+            }
+          `);
+        },
+        setMapType: (type: 'roadmap' | 'satellite' | 'hybrid' | 'terrain') => {
+          const gType = type === 'satellite' ? 'satellite' : 'roadmap';
+          setMapTypeState(gType);
+          injectToWebView(`
             if (window.googleMap) {
               window.googleMap.setMapTypeId('${gType}');
             }
-            true;
           `);
-        }
-      },
-      searchAddress: (query: string) => {
-        if (!query.trim()) return;
-        if (webViewRef.current && isWebViewNativeReady() && !webViewError) {
-          webViewRef.current.injectJavaScript(`
+        },
+        searchAddress: (query: string) => {
+          if (!query.trim()) return;
+          injectToWebView(`
             if (window.searchAndPinLocation) {
               window.searchAndPinLocation(${JSON.stringify(query)});
             }
-            true;
           `);
-        }
-      },
-      setCenter: (lat: number, lon: number, newZoom?: number) => {
-        setCurrentLat(lat);
-        setCurrentLon(lon);
-        if (newZoom) setZoom(newZoom);
-        if (webViewRef.current && isWebViewNativeReady() && !webViewError) {
-          webViewRef.current.injectJavaScript(`
-            if (window.setCenterLocation) {
-              window.setCenterLocation(${lat}, ${lon}, ${newZoom || zoomRef.current});
+        },
+        setCenter: (lat: number, lon: number, newZoom?: number) => {
+          if (!isValidCoord(lat, lon)) return;
+          const z = newZoom ?? zoomRef.current;
+          setCurrentLat(lat);
+          setCurrentLon(lon);
+          if (newZoom !== undefined) setZoom(z);
+          injectToWebView(`
+            if (window.setCenterLocationSilent) {
+              window.setCenterLocationSilent(${lat}, ${lon}, ${z});
             }
-            true;
           `);
-        }
-      },
-    }));
+        },
+        zoomIn: handleZoomIn,
+        zoomOut: handleZoomOut,
+      }),
+      [
+        defaultLat,
+        defaultLon,
+        handleZoomIn,
+        handleZoomOut,
+        initialLocation,
+        injectToWebView,
+      ],
+    );
 
-    // Generate HTML for WebView with Google Maps JavaScript API
+    // Static WebView HTML — excludes currentLat/currentLon/zoom/mapType so drags never reload WebView
     const webViewHtml = useMemo(() => {
-      const lat = currentLat;
-      const lon = currentLon;
+      const seedLat = htmlSeedRef.current.lat;
+      const seedLon = htmlSeedRef.current.lon;
+      const seedZoom = htmlSeedRef.current.zoom;
       const primaryColor = colors.primary || '#16a34a';
 
       return `<!DOCTYPE html>
@@ -210,19 +303,24 @@ export const InteractiveGoogleMap = React.forwardRef<
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body, #map { width: 100%; height: 100%; overflow: hidden; background-color: ${isDark ? '#0f172a' : '#f1f5f9'}; }
+    .center-overlay {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      pointer-events: none;
+      z-index: 999;
+    }
     .custom-pin-marker {
-      width: 44px;
-      height: 44px;
       position: absolute;
       top: 50%;
       left: 50%;
       transform: translate(-50%, -100%);
-      pointer-events: none;
-      z-index: 1000;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: flex-end;
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .custom-pin-marker.lifted {
+      transform: translate(-50%, calc(-100% - 10px)) scale(1.06);
     }
     .pin-body {
       width: 38px;
@@ -230,44 +328,39 @@ export const InteractiveGoogleMap = React.forwardRef<
       border-radius: 50% 50% 50% 0;
       background: ${primaryColor};
       transform: rotate(-45deg);
-      box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+      box-shadow: 0 6px 16px rgba(0,0,0,0.34);
       border: 3px solid #FFFFFF;
       display: flex;
       align-items: center;
       justify-content: center;
     }
     .pin-inner {
-      width: 14px;
-      height: 14px;
+      width: 13px;
+      height: 13px;
       border-radius: 50%;
       background: #FFFFFF;
       transform: rotate(45deg);
     }
     .pin-shadow {
-      width: 14px;
-      height: 6px;
-      background: rgba(0, 0, 0, 0.3);
+      width: 12px;
+      height: 5px;
+      background: rgba(0, 0, 0, 0.32);
       border-radius: 50%;
-      margin-top: 2px;
+      margin-top: 4px;
+      transition: transform 0.16s ease, opacity 0.16s ease;
     }
-    .center-overlay {
-      position: absolute;
-      top: 0; left: 0; right: 0; bottom: 0;
-      pointer-events: none;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 999;
+    .custom-pin-marker.lifted .pin-shadow {
+      transform: scale(0.72);
+      opacity: 0.45;
     }
   </style>
-  <script src="https://maps.googleapis.com/maps/api/js?key=${googleApiKey}&libraries=places,geometry"></script>
 </head>
 <body>
   <div id="map"></div>
   ${
     showPin
       ? `<div class="center-overlay">
-          <div class="custom-pin-marker">
+          <div id="center-pin" class="custom-pin-marker">
             <div class="pin-body">
               <div class="pin-inner"></div>
             </div>
@@ -278,19 +371,57 @@ export const InteractiveGoogleMap = React.forwardRef<
   }
 
   <script>
-    var googleMap;
-    var geocoder;
-    var isUserInteracting = false;
-    var idleTimeout = null;
+    var googleMap = null;
+    var suppressNextIdle = true;
+    var idleTimer = null;
+    var pinEl = document.getElementById('center-pin');
 
-    function initMap() {
+    function sendRN(msg) {
+      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+        window.ReactNativeWebView.postMessage(JSON.stringify(msg));
+      }
+    }
+
+    function setPinLifted(lifted) {
+      if (!pinEl) return;
+      if (lifted) {
+        pinEl.classList.add('lifted');
+      } else {
+        pinEl.classList.remove('lifted');
+      }
+    }
+
+    function notifyCenter(action) {
+      if (!googleMap) return;
+      var c = googleMap.getCenter();
+      if (!c) return;
+      sendRN({
+        type: 'location_changed',
+        latitude: c.lat(),
+        longitude: c.lng(),
+        action: action || 'drag'
+      });
+    }
+
+    window.setCenterLocationSilent = function(lat, lng, newZoom) {
+      if (!googleMap) return;
+      suppressNextIdle = true;
+      googleMap.panTo({ lat: lat, lng: lng });
+      if (newZoom) googleMap.setZoom(newZoom);
+    };
+
+    window.initMap = function() {
       try {
-        var startLat = ${lat};
-        var startLng = ${lon};
+        if (!window.google || !window.google.maps) {
+          sendRN({ type: 'error', message: 'Google Maps JS unavailable' });
+          return;
+        }
+        var startLat = ${seedLat};
+        var startLng = ${seedLon};
         var mapOptions = {
           center: { lat: startLat, lng: startLng },
-          zoom: ${zoom},
-          mapTypeId: '${mapType}',
+          zoom: ${seedZoom},
+          mapTypeId: 'roadmap',
           disableDefaultUI: true,
           gestureHandling: '${interactive ? 'greedy' : 'none'}',
           clickableIcons: false,
@@ -304,148 +435,84 @@ export const InteractiveGoogleMap = React.forwardRef<
                   { elementType: 'geometry', stylers: [{ color: '#242f3e' }] },
                   { elementType: 'labels.text.stroke', stylers: [{ color: '#242f3e' }] },
                   { elementType: 'labels.text.fill', stylers: [{ color: '#746855' }] },
-                  {
-                    featureType: 'road',
-                    elementType: 'geometry',
-                    stylers: [{ color: '#38414e' }],
-                  },
-                  {
-                    featureType: 'road',
-                    elementType: 'geometry.stroke',
-                    stylers: [{ color: '#212a37' }],
-                  },
-                  {
-                    featureType: 'water',
-                    elementType: 'geometry',
-                    stylers: [{ color: '#17263c' }],
-                  },
+                  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#38414e' }] },
+                  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#212a37' }] },
+                  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#17263c' }] },
                 ])
               : '[]'
           }
         };
 
         googleMap = new google.maps.Map(document.getElementById('map'), mapOptions);
-        geocoder = new google.maps.Geocoder();
 
-        // Map drag and center change listeners
         googleMap.addListener('dragstart', function() {
-          isUserInteracting = true;
+          suppressNextIdle = false;
+          setPinLifted(true);
+          if (idleTimer) clearTimeout(idleTimer);
         });
 
         googleMap.addListener('dragend', function() {
-          isUserInteracting = false;
-          notifyCenter();
+          setPinLifted(false);
         });
 
-        // Click / tap on map to pan and pinpoint
         googleMap.addListener('click', function(e) {
           if (e && e.latLng) {
+            suppressNextIdle = false;
             googleMap.panTo(e.latLng);
-            notifyLocation(e.latLng.lat(), e.latLng.lng(), 'tap');
           }
         });
 
-        // Idle event fires when zooming or dragging completes
         googleMap.addListener('idle', function() {
-          if (idleTimeout) clearTimeout(idleTimeout);
-          idleTimeout = setTimeout(function() {
-            notifyCenter();
-          }, 350);
+          setPinLifted(false);
+          if (suppressNextIdle) {
+            suppressNextIdle = false;
+            return;
+          }
+          if (idleTimer) clearTimeout(idleTimer);
+          idleTimer = setTimeout(function() {
+            notifyCenter('idle');
+          }, 120);
         });
 
-        // Post initialization success
         sendRN({ type: 'ready', latitude: startLat, longitude: startLng });
       } catch (err) {
-        sendRN({ type: 'error', message: err.toString() });
-      }
-    }
-
-    function notifyCenter() {
-      if (!googleMap) return;
-      var c = googleMap.getCenter();
-      if (c) {
-        notifyLocation(c.lat(), c.lng(), 'drag');
-      }
-    }
-
-    function notifyLocation(lat, lng, action) {
-      if (!geocoder) {
-        sendRN({ type: 'location_changed', latitude: lat, longitude: lng, action: action });
-        return;
-      }
-
-      geocoder.geocode({ location: { lat: lat, lng: lng } }, function(results, status) {
-        var address = '';
-        if (status === 'OK' && results && results[0]) {
-          address = results[0].formatted_address;
-        }
-        sendRN({
-          type: 'location_changed',
-          latitude: lat,
-          longitude: lng,
-          address: address,
-          action: action
-        });
-      });
-    }
-
-    window.setCenterLocation = function(lat, lng, newZoom) {
-      if (googleMap) {
-        googleMap.panTo({ lat: lat, lng: lng });
-        if (newZoom) googleMap.setZoom(newZoom);
+        sendRN({ type: 'error', message: err && err.message ? err.message : String(err) });
       }
     };
 
-    window.searchAndPinLocation = function(query) {
-      if (!geocoder || !query) return;
-      geocoder.geocode({ address: query }, function(results, status) {
-        if (status === 'OK' && results && results[0]) {
-          var loc = results[0].geometry.location;
-          googleMap.setCenter(loc);
-          googleMap.setZoom(17);
-          sendRN({
-            type: 'location_changed',
-            latitude: loc.lat(),
-            longitude: loc.lng(),
-            address: results[0].formatted_address,
-            action: 'search'
-          });
-        } else {
-          sendRN({ type: 'search_error', query: query });
-        }
-      });
+    window.gm_authFailure = function() {
+      sendRN({ type: 'error', message: 'Google Maps auth failure' });
     };
-
-    function sendRN(msg) {
-      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-        window.ReactNativeWebView.postMessage(JSON.stringify(msg));
-      }
-    }
-
-    window.onload = initMap;
   </script>
+  <script
+    async
+    defer
+    src="https://maps.googleapis.com/maps/api/js?key=${googleApiKey}&callback=initMap"
+    onerror="window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'error', message: 'Script load error' }))"
+  ></script>
 </body>
 </html>`;
-    }, [currentLat, currentLon, zoom, mapType, colors.primary, isDark, showPin, interactive, googleApiKey]);
+    }, [colors.primary, isDark, showPin, interactive, googleApiKey]);
 
-    // Handle incoming messages from WebView
     const handleWebViewMessage = (event: any) => {
       try {
         const data = JSON.parse(event.nativeEvent.data);
         if (data.type === 'ready') {
+          webViewReadyRef.current = true;
           setIsLoading(false);
         } else if (data.type === 'location_changed') {
-          setCurrentLat(data.latitude);
-          setCurrentLon(data.longitude);
-          if (onLocationSelect) {
-            onLocationSelect({
+          if (isValidCoord(data.latitude, data.longitude)) {
+            setCurrentLat(data.latitude);
+            setCurrentLon(data.longitude);
+            onLocationSelectRef.current?.({
               latitude: data.latitude,
               longitude: data.longitude,
               address: data.address,
             });
           }
         } else if (data.type === 'error') {
-          console.warn('Google Map WebView error:', data.message);
+          console.warn('Google Map WebView fallback triggered:', data.message);
+          setIsLoading(false);
           setWebViewError(true);
         }
       } catch (e) {
@@ -480,7 +547,6 @@ export const InteractiveGoogleMap = React.forwardRef<
         onPanResponderMove: (evt, gestureState) => {
           const touches = evt.nativeEvent.touches;
           if (touches && touches.length >= 2) {
-            // Two-finger pinch-to-zoom
             isPinching.current = true;
             const [t1, t2] = touches;
             const dist = Math.hypot(t1.pageX - t2.pageX, t1.pageY - t2.pageY);
@@ -497,7 +563,6 @@ export const InteractiveGoogleMap = React.forwardRef<
               }
             }
           } else if (!isPinching.current) {
-            // Smooth single-finger translation
             mapPan.setValue({ x: gestureState.dx, y: gestureState.dy });
           }
         },
@@ -515,28 +580,25 @@ export const InteractiveGoogleMap = React.forwardRef<
 
           const distMoved = Math.hypot(gestureState.dx, gestureState.dy);
           if (distMoved > 5) {
-            // Standard Web Mercator Projection formula
-            const currentZoom = zoomRef.current;
+            const curZoom = zoomRef.current;
             const startLat = panStartCenter.current.latitude;
             const startLon = panStartCenter.current.longitude;
 
-            const degLonPerPixel = (360 / (256 * Math.pow(2, currentZoom))) * 0.75;
+            const degLonPerPixel = (360 / (256 * Math.pow(2, curZoom))) * 0.75;
             const degLatPerPixel = degLonPerPixel * Math.cos((startLat * Math.PI) / 180);
 
             const deltaLon = -gestureState.dx * degLonPerPixel;
             const deltaLat = gestureState.dy * degLatPerPixel;
 
-            const newLat = Number((startLat + deltaLat).toFixed(6));
-            const newLon = Number((startLon + deltaLon).toFixed(6));
+            const newLat = Number(Math.max(-85, Math.min(85, startLat + deltaLat)).toFixed(6));
+            const newLon = Number(Math.max(-180, Math.min(180, startLon + deltaLon)).toFixed(6));
 
             setCurrentLat(newLat);
             setCurrentLon(newLon);
-            if (onLocationSelect) {
-              onLocationSelect({
-                latitude: newLat,
-                longitude: newLon,
-              });
-            }
+            onLocationSelectRef.current?.({
+              latitude: newLat,
+              longitude: newLon,
+            });
           }
 
           mapPan.setValue({ x: 0, y: 0 });
@@ -548,43 +610,24 @@ export const InteractiveGoogleMap = React.forwardRef<
           initialPinchDist.current = null;
           isPinching.current = false;
         },
-      })
+      }),
     ).current;
 
     const staticMapUri = useMemo(() => {
-      const lat = currentLat;
-      const lon = currentLon;
-      return `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lon}&zoom=${zoom}&size=640x360&scale=2&maptype=${mapType}&format=png&visual_refresh=true&key=${googleApiKey}`;
-    }, [currentLat, currentLon, zoom, mapType, googleApiKey]);
+      const safeLat = isValidCoord(currentLat, currentLon) ? currentLat : defaultLat;
+      const safeLon = isValidCoord(currentLat, currentLon) ? currentLon : defaultLon;
+      return `https://maps.googleapis.com/maps/api/staticmap?center=${safeLat},${safeLon}&zoom=${zoom}&size=640x640&scale=2&maptype=${mapType}&format=png&visual_refresh=true&key=${googleApiKey}`;
+    }, [currentLat, currentLon, zoom, mapType, googleApiKey, defaultLat, defaultLon]);
 
-    const handleZoomIn = useCallback(() => {
-      setZoom(prev => Math.min(prev + 1, 19));
-      if (webViewRef.current && isWebViewNativeReady() && !webViewError) {
-        webViewRef.current.injectJavaScript(`
-          if (window.googleMap) {
-            window.googleMap.setZoom(window.googleMap.getZoom() + 1);
-          }
-          true;
-        `);
-      }
-    }, [webViewError]);
+    useEffect(() => {
+      setFallbackImgError(false);
+    }, [staticMapUri, fallbackRetryNonce]);
 
-    const handleZoomOut = useCallback(() => {
-      setZoom(prev => Math.max(prev - 1, 10));
-      if (webViewRef.current && isWebViewNativeReady() && !webViewError) {
-        webViewRef.current.injectJavaScript(`
-          if (window.googleMap) {
-            window.googleMap.setZoom(window.googleMap.getZoom() - 1);
-          }
-          true;
-        `);
-      }
-    }, [webViewError]);
-
-    const canUseWebView = isWebViewNativeReady() && !webViewError && WebViewComponent;
+    const overlayTextColor = isDark ? colors.textSecondary : '#475569';
+    const overlayBg = isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(241, 245, 249, 0.94)';
 
     return (
-      <View style={[styles.container, { height }, style]}>
+      <View style={[styles.container, { height: height as any }, style]}>
         {canUseWebView ? (
           <View style={StyleSheet.absoluteFill}>
             <WebViewComponent
@@ -598,12 +641,18 @@ export const InteractiveGoogleMap = React.forwardRef<
               bounces={false}
               overScrollMode="never"
               onMessage={handleWebViewMessage}
-              onError={() => setWebViewError(true)}
-              onHttpError={() => setWebViewError(true)}
+              onError={() => {
+                setIsLoading(false);
+                setWebViewError(true);
+              }}
+              onHttpError={() => {
+                setIsLoading(false);
+                setWebViewError(true);
+              }}
               style={styles.webView}
             />
 
-            {isLoading && (
+            {isLoading ? (
               <View
                 style={[
                   styles.loadingOverlay,
@@ -615,14 +664,16 @@ export const InteractiveGoogleMap = React.forwardRef<
                   Loading Interactive Google Map...
                 </Text>
               </View>
-            )}
+            ) : null}
           </View>
         ) : (
           /* Gesture-Driven Interactive Canvas Fallback */
           <View style={StyleSheet.absoluteFill} {...panResponder.panHandlers}>
             <Animated.Image
-              key={staticMapUri}
+              key={`${staticMapUri}#${fallbackRetryNonce}`}
               source={{ uri: staticMapUri }}
+              onError={() => setFallbackImgError(true)}
+              onLoad={() => setFallbackImgError(false)}
               style={[
                 StyleSheet.absoluteFill,
                 {
@@ -635,8 +686,25 @@ export const InteractiveGoogleMap = React.forwardRef<
               resizeMode="cover"
             />
 
+            {fallbackImgError ? (
+              <View style={[styles.fallbackErrorOverlay, { backgroundColor: overlayBg }]}>
+                <Ionicons name="map-outline" size={32} color={overlayTextColor} />
+                <Text style={[styles.fallbackErrorText, { color: overlayTextColor }]}>
+                  Map preview unavailable — you can still search or recenter GPS
+                </Text>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => setFallbackRetryNonce(n => n + 1)}
+                  style={[styles.retryMapBtn, { backgroundColor: colors.primary }]}
+                >
+                  <Ionicons name="refresh" size={14} color={colors.onPrimary} style={styles.retryIcon} />
+                  <Text style={[styles.retryMapText, { color: colors.onPrimary }]}>Retry Map</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
             {/* Centered Pin Indicator */}
-            {showPin && (
+            {showPin && !fallbackImgError ? (
               <View pointerEvents="none" style={styles.centerPinContainer}>
                 <View style={[styles.pinPulseRing, { backgroundColor: `${colors.primary}30` }]} />
                 <View style={[styles.pinCircle, { backgroundColor: colors.primary }]}>
@@ -644,12 +712,12 @@ export const InteractiveGoogleMap = React.forwardRef<
                 </View>
                 <View style={styles.pinShadow} />
               </View>
-            )}
+            ) : null}
           </View>
         )}
 
         {/* Floating Zoom Controls (+ / -) */}
-        {showControls && (
+        {showControls ? (
           <View
             style={[
               styles.floatingControls,
@@ -659,6 +727,8 @@ export const InteractiveGoogleMap = React.forwardRef<
             <TouchableOpacity
               activeOpacity={0.8}
               onPress={handleZoomIn}
+              accessibilityRole="button"
+              accessibilityLabel="Zoom in map"
               style={styles.controlBtn}
             >
               <Ionicons name="add" size={18} color={colors.textPrimary} />
@@ -667,15 +737,17 @@ export const InteractiveGoogleMap = React.forwardRef<
             <TouchableOpacity
               activeOpacity={0.8}
               onPress={handleZoomOut}
+              accessibilityRole="button"
+              accessibilityLabel="Zoom out map"
               style={styles.controlBtn}
             >
               <Ionicons name="remove" size={18} color={colors.textPrimary} />
             </TouchableOpacity>
           </View>
-        )}
+        ) : null}
       </View>
     );
-  }
+  },
 );
 
 InteractiveGoogleMap.displayName = 'InteractiveGoogleMap';
@@ -691,21 +763,58 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   loadingOverlay: {
-    ...StyleSheet.absoluteFill,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
   },
   loadingOverlayDark: {
-    backgroundColor: 'rgba(15,23,42,0.8)',
+    backgroundColor: 'rgba(15,23,42,0.82)',
   },
   loadingOverlayLight: {
-    backgroundColor: 'rgba(255,255,255,0.8)',
+    backgroundColor: 'rgba(255,255,255,0.82)',
   },
   loadingText: {
     marginTop: 10,
     fontSize: 13,
     fontWeight: '600',
+  },
+  fallbackErrorOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+    gap: 10,
+    zIndex: 4,
+  },
+  fallbackErrorText: {
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  retryMapBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    marginTop: 4,
+  },
+  retryIcon: {
+    marginRight: 5,
+  },
+  retryMapText: {
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   centerPinContainer: {
     position: 'absolute',

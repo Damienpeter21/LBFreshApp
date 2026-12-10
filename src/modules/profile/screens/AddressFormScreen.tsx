@@ -19,7 +19,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { API_SETTINGS, GOOGLE_SETTINGS } from '../../../app/config';
-import { AppHeader, useStatusModal } from '../../../components';
+import {
+  AppHeader,
+  InteractiveMapPickerModal,
+  SelectedLocationData,
+  useStatusModal,
+} from '../../../components';
 import { forwardGeocodeAddress, useLocation, UserLocation } from '../../location';
 import { useTheme } from '../../../theme';
 import { useAuth } from '../../auth';
@@ -369,6 +374,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   const [mapImageLoading, setMapImageLoading] = useState<boolean>(true);
   const [mapImageError, setMapImageError] = useState<boolean>(false);
   const [mapRetryNonce, setMapRetryNonce] = useState<number>(0);
+  const [showFullScreenMap, setShowFullScreenMap] = useState<boolean>(false);
 
   // Race-condition & lifecycle guards for GPS detection vs manual typing/forward geocoding
   const isMountedRef = useRef<boolean>(true);
@@ -518,14 +524,95 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
       setGpsDetected(true);
     }
 
+      // Cancel any earlier background GPS detection if user explicitly confirmed a map pin
+      setErrors(prev => {
+        const next = { ...prev };
+        if (resolvedStreet) delete next.streetArea;
+        if (resolvedCity) delete next.city;
+        if (resolvedState) delete next.state;
+        if (resolvedPostalCode) delete next.pincode;
+        if (loc.houseNumber) delete next.flatNo;
+        if (loc.coordinates && isValidCoordPair(loc.coordinates.latitude, loc.coordinates.longitude)) {
+          delete next.coordinates;
+        }
+        return next;
+      });
+    };
+
+  const handleMapLocationSelected = (selected: SelectedLocationData) => {
+    gpsGenerationRef.current += 1;
+    forwardGeocodeSeqRef.current += 1;
+    manualEditDirtyRef.current = false;
+
+    const resolvedStreet =
+      selected.street ||
+      selected.subLocality ||
+      selected.locality ||
+      selected.shortAddress ||
+      '';
+    const resolvedCity = selected.city || '';
+    const resolvedState = selected.state || '';
+    const resolvedPostalCode = selected.postalCode || '';
+    const resolvedFlat = selected.houseNumber || '';
+    const resolvedCountry = selected.country || '';
+
+    if (resolvedStreet) setStreetArea(resolvedStreet);
+    if (resolvedCity) setCity(resolvedCity);
+    if (resolvedState) {
+      setState(resolvedState);
+      const matched = statesList.find(
+        s =>
+          s.name.toLowerCase() === resolvedState.toLowerCase() ||
+          resolvedState.toLowerCase().includes(s.name.toLowerCase()) ||
+          (s.code && resolvedState.toUpperCase() === s.code.toUpperCase()),
+      );
+      setStateId(matched ? matched.id : undefined);
+    }
+    if (resolvedPostalCode) setPincode(resolvedPostalCode);
+    if (resolvedFlat) setFlatNo(resolvedFlat);
+    if (selected.country || selected.countryCode) {
+      syncCountryFromGeocode(selected.country, selected.countryCode).catch(() => {});
+    }
+
+    setGpsAccuracyMeters(undefined);
+    setIsGpsApproximate(false);
+    setGeocodeFailed(Boolean(selected.geocodeFailed));
+
+    if (isValidCoordPair(selected.latitude, selected.longitude)) {
+      const nextLat = Number(selected.latitude.toFixed(7));
+      const nextLng = Number(selected.longitude.toFixed(7));
+      setCoords({ latitude: nextLat, longitude: nextLng });
+      setHasLiveGpsCoords(true);
+      setGpsDetected(true);
+
+      const nextStreet = resolvedStreet || streetArea;
+      const nextCity = resolvedCity || city;
+      const nextState = resolvedState || state;
+      const nextPin = resolvedPostalCode || pincode;
+      gpsCoordsSignatureRef.current = buildLocationSignature(
+        nextStreet,
+        nextCity,
+        nextState,
+        nextPin,
+      );
+      resolvedManualSignatureRef.current = buildFullAddressSignature(
+        resolvedFlat || flatNo,
+        nextStreet,
+        nextCity,
+        nextState,
+        nextPin,
+        resolvedCountry || country,
+      );
+    }
+
     setErrors(prev => {
       const next = { ...prev };
       if (resolvedStreet) delete next.streetArea;
       if (resolvedCity) delete next.city;
       if (resolvedState) delete next.state;
       if (resolvedPostalCode) delete next.pincode;
-      if (loc.houseNumber) delete next.flatNo;
-      if (loc.coordinates && isValidCoordPair(loc.coordinates.latitude, loc.coordinates.longitude)) {
+      if (resolvedFlat) delete next.flatNo;
+      if (isValidCoordPair(selected.latitude, selected.longitude)) {
         delete next.coordinates;
       }
       return next;
@@ -1134,49 +1221,67 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
               },
             ]}
           >
-            {/* Non-interactive Map Preview Canvas */}
+            {/* Clickable Map Preview Canvas -> opens Full-Screen Interactive Map */}
             <View style={[styles.mapCanvas, { backgroundColor: colors.surfaceVariant }]}>
-              <Image
-                key={`${googleMapUri}#${mapRetryNonce}`}
-                source={{ uri: googleMapUri }}
+              <TouchableOpacity
+                activeOpacity={0.92}
+                onPress={() => setShowFullScreenMap(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Open full-screen interactive map to pick delivery location"
                 style={StyleSheet.absoluteFill}
-                resizeMode="cover"
-                onLoadStart={() => {
-                  setMapImageLoading(true);
-                  setMapImageError(false);
-                }}
-                onLoad={() => {
-                  setMapImageLoading(false);
-                  setMapImageError(false);
-                }}
-                onError={() => {
-                  setMapImageLoading(false);
-                  setMapImageError(true);
-                }}
-              />
+              >
+                <Image
+                  key={`${googleMapUri}#${mapRetryNonce}`}
+                  source={{ uri: googleMapUri }}
+                  style={StyleSheet.absoluteFill}
+                  resizeMode="cover"
+                  onLoadStart={() => {
+                    setMapImageLoading(true);
+                    setMapImageError(false);
+                  }}
+                  onLoad={() => {
+                    setMapImageLoading(false);
+                    setMapImageError(false);
+                  }}
+                  onError={() => {
+                    setMapImageLoading(false);
+                    setMapImageError(true);
+                  }}
+                />
 
-              {/* Top Map Status Bar */}
-              <View style={styles.mapTopBar}>
-                <View style={[styles.mapBadge, styles.mapBadgeOverlay]}>
-                  <View style={[styles.statusDot, statusDotStyle]} />
-                  <Text style={styles.mapBadgeText}>{statusText}</Text>
+                {/* Top Map Status Bar */}
+                <View style={styles.mapTopBar}>
+                  <View style={[styles.mapBadge, styles.mapBadgeOverlay]}>
+                    <View style={[styles.statusDot, statusDotStyle]} />
+                    <Text style={styles.mapBadgeText}>{statusText}</Text>
+                  </View>
+
+                  {coordsLabel ? (
+                    <View style={[styles.mapBadge, styles.mapBadgeOverlay]}>
+                      <Ionicons
+                        name={isGpsApproximate || geocodeFailed ? 'alert-circle' : 'checkmark-circle'}
+                        size={11}
+                        color={isGpsApproximate || geocodeFailed ? '#F59E0B' : '#10B981'}
+                        style={styles.gap4}
+                      />
+                      <Text style={styles.mapBadgeText}>{coordsLabel}</Text>
+                    </View>
+                  ) : null}
                 </View>
 
-                {coordsLabel ? (
-                  <View style={[styles.mapBadge, styles.mapBadgeOverlay]}>
-                    <Ionicons
-                      name={isGpsApproximate || geocodeFailed ? 'alert-circle' : 'checkmark-circle'}
-                      size={11}
-                      color={isGpsApproximate || geocodeFailed ? '#F59E0B' : '#10B981'}
-                      style={styles.gap4}
-                    />
-                    <Text style={styles.mapBadgeText}>{coordsLabel}</Text>
+                {!mapImageError ? (
+                  <View pointerEvents="none" style={styles.centerPinWrapper}>
+                    <View style={[styles.pinPulseRing, { backgroundColor: `${colors.primary}30` }]} />
+                    <View style={[styles.pinCircle, { backgroundColor: colors.primary }]}>
+                      <Ionicons name="location" size={20} color={colors.onPrimary} />
+                    </View>
+                    <View style={styles.pinShadow} />
                   </View>
                 ) : null}
-              </View>
+              </TouchableOpacity>
 
               {mapImageLoading && !mapImageError ? (
-                <View style={styles.mapLoadingBadge}>
+                <View pointerEvents="none" style={styles.mapLoadingBadge}>
                   <ActivityIndicator size="small" color={colors.primary} />
                 </View>
               ) : null}
@@ -1187,25 +1292,26 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   <Text style={[styles.mapFallbackText, { color: colors.textSecondary }]}>
                     Map preview unavailable
                   </Text>
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={() => setMapRetryNonce(n => n + 1)}
-                    style={[styles.mapRetryBtn, { backgroundColor: colors.primary }]}
-                  >
-                    <Ionicons name="refresh" size={13} color={colors.onPrimary} style={styles.gap4} />
-                    <Text style={[styles.mapRetryBtnText, { color: colors.onPrimary }]}>Retry Map</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                /* Centered Location Marker */
-                <View pointerEvents="none" style={styles.centerPinContainer}>
-                  <View style={[styles.pinPulseRing, { backgroundColor: `${colors.primary}30` }]} />
-                  <View style={[styles.pinCircle, { backgroundColor: colors.primary }]}>
-                    <Ionicons name="location" size={20} color={colors.onPrimary} />
+                  <View style={styles.fallbackBtnsRow}>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => setMapRetryNonce(n => n + 1)}
+                      style={[styles.mapRetryBtn, { backgroundColor: colors.surfaceVariant }]}
+                    >
+                      <Ionicons name="refresh" size={13} color={colors.textPrimary} style={styles.gap4} />
+                      <Text style={[styles.mapRetryBtnText, { color: colors.textPrimary }]}>Retry</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => setShowFullScreenMap(true)}
+                      style={[styles.mapRetryBtn, { backgroundColor: colors.primary }]}
+                    >
+                      <Ionicons name="expand-outline" size={13} color={colors.onPrimary} style={styles.gap4} />
+                      <Text style={[styles.mapRetryBtnText, { color: colors.onPrimary }]}>Open Map</Text>
+                    </TouchableOpacity>
                   </View>
-                  <View style={styles.pinShadow} />
                 </View>
-              )}
+              ) : null}
 
               {/* Floating Zoom Controls */}
               <View style={styles.zoomControlsCol}>
@@ -1331,25 +1437,48 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                 </View>
               </View>
 
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => handleUseCurrentLocation(false)}
-                disabled={isLocating}
-                style={[
-                  styles.useGpsPrimaryBtn,
-                  isLocating ? styles.useGpsBtnDisabled : styles.opacityFull,
-                  { backgroundColor: colors.primary },
-                ]}
-              >
-                {isLocating ? (
-                  <ActivityIndicator size="small" color={colors.onPrimary} style={styles.gap8} />
-                ) : (
-                  <Ionicons name="locate" size={17} color={colors.onPrimary} style={styles.gap8} />
-                )}
-                <Text style={[styles.useGpsPrimaryBtnText, { color: colors.onPrimary }]}>
-                  {isLocating ? 'Detecting Current GPS...' : 'Use Current GPS'}
-                </Text>
-              </TouchableOpacity>
+              <View style={styles.mapActionRow}>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => setShowFullScreenMap(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Pick delivery location on full-screen map"
+                  style={[
+                    styles.pickOnMapBtn,
+                    {
+                      backgroundColor: `${colors.primary}12`,
+                      borderColor: colors.primary,
+                    },
+                  ]}
+                >
+                  <Ionicons name="map-outline" size={16} color={colors.primary} style={styles.gap6} />
+                  <Text numberOfLines={1} style={[styles.pickOnMapBtnText, { color: colors.primary }]}>
+                    Pick on Map
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => handleUseCurrentLocation(false)}
+                  disabled={isLocating}
+                  accessibilityRole="button"
+                  accessibilityLabel="Use current GPS location"
+                  style={[
+                    styles.useGpsPrimaryBtn,
+                    isLocating ? styles.useGpsBtnDisabled : styles.opacityFull,
+                    { backgroundColor: colors.primary },
+                  ]}
+                >
+                  {isLocating ? (
+                    <ActivityIndicator size="small" color={colors.onPrimary} style={styles.gap6} />
+                  ) : (
+                    <Ionicons name="locate" size={16} color={colors.onPrimary} style={styles.gap6} />
+                  )}
+                  <Text numberOfLines={1} style={[styles.useGpsPrimaryBtnText, { color: colors.onPrimary }]}>
+                    {isLocating ? 'Detecting...' : 'Use Current GPS'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
 
@@ -2067,6 +2196,19 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Full-Screen Interactive Google Map Picker */}
+      <InteractiveMapPickerModal
+        visible={showFullScreenMap}
+        initialLocation={
+          coords && isValidCoordPair(coords.latitude, coords.longitude) ? coords : undefined
+        }
+        initialAddressText={[flatNo.trim(), streetArea.trim(), city.trim(), state.trim(), pincode.trim()]
+          .filter(Boolean)
+          .join(', ')}
+        onClose={() => setShowFullScreenMap(false)}
+        onSelectLocation={handleMapLocationSelected}
+      />
     </View>
   );
 };
@@ -2124,6 +2266,33 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     fontWeight: '900',
     letterSpacing: 0.5,
+  },
+  centerPinWrapper: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 5,
+  },
+  expandMapPill: {
+    position: 'absolute',
+    left: 10,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 12,
+    zIndex: 10,
+  },
+  fallbackBtnsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
   },
   centerPinContainer: {
     alignItems: 'center',
@@ -2217,7 +2386,7 @@ const styles = StyleSheet.create({
   mapLoadingBadge: {
     position: 'absolute',
     left: 10,
-    bottom: 10,
+    top: 44,
     backgroundColor: 'rgba(255, 255, 255, 0.92)',
     padding: 6,
     borderRadius: 16,
@@ -2311,12 +2480,33 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
   },
+  mapActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  pickOnMapBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 11,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1.2,
+  },
+  pickOnMapBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.1,
+  },
   useGpsPrimaryBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 11.5,
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
     borderRadius: 10,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -2331,9 +2521,9 @@ const styles = StyleSheet.create({
     opacity: 1,
   },
   useGpsPrimaryBtnText: {
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '800',
-    letterSpacing: 0.2,
+    letterSpacing: 0.1,
   },
   formCard: {
     padding: 16,
