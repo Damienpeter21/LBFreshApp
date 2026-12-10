@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   StyleSheet,
@@ -51,11 +51,20 @@ export const MapPreview: React.FC<MapPreviewProps> = ({
     'AIzaSyDfNOU_zv2QAESamCNM8UM8M1FyAXXORZc'
   ).trim().replace(/\.+$/, '');
 
+  const [mapLoading, setMapLoading] = useState(true);
+  const [mapError, setMapError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+
   const googleStaticMapUrl = useMemo(() => {
     const safeLat = Math.max(-85.0511, Math.min(85.0511, isNaN(latitude) ? 13.0827 : latitude));
     const safeLon = Math.max(-180, Math.min(180, isNaN(longitude) ? 80.2707 : longitude));
     return `https://maps.googleapis.com/maps/api/staticmap?center=${safeLat},${safeLon}&zoom=${zoom}&size=640x360&scale=2&maptype=roadmap&format=png&visual_refresh=true&markers=color:red%7C${safeLat},${safeLon}&key=${googleApiKey}`;
   }, [latitude, longitude, zoom, googleApiKey]);
+
+  useEffect(() => {
+    setMapError(false);
+    setMapLoading(true);
+  }, [googleStaticMapUrl, retryNonce]);
 
   return (
     <View
@@ -71,11 +80,42 @@ export const MapPreview: React.FC<MapPreviewProps> = ({
     >
       {/* Google Maps Static Preview Layer (Standard Industry Roadmap) */}
       <Image
-        key={googleStaticMapUrl}
+        key={`${googleStaticMapUrl}#${retryNonce}`}
         source={{ uri: googleStaticMapUrl }}
         style={StyleSheet.absoluteFill}
         resizeMode="cover"
+        onLoadStart={() => {
+          setMapLoading(true);
+          setMapError(false);
+        }}
+        onLoad={() => {
+          setMapLoading(false);
+          setMapError(false);
+        }}
+        onError={() => {
+          setMapLoading(false);
+          setMapError(true);
+        }}
       />
+      {mapLoading && !mapError ? (
+        <View style={styles.loadingBadge}>
+          <Text style={styles.loadingText}>Loading map...</Text>
+        </View>
+      ) : null}
+      {mapError ? (
+        <View style={styles.errorOverlay}>
+          <Ionicons name="map-outline" size={24} color="#64748B" />
+          <Text style={styles.errorText}>Map preview unavailable</Text>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => setRetryNonce(n => n + 1)}
+            style={styles.retryBtn}
+          >
+            <Ionicons name="refresh" size={12} color="#FFFFFF" />
+            <Text style={styles.retryText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {/* Top Controls & Badge */}
       <View style={styles.topBar}>
@@ -233,5 +273,51 @@ const styles = StyleSheet.create({
   attributionText: {
     fontSize: 8,
     color: 'rgba(255, 255, 255, 0.8)',
+  },
+  loadingBadge: {
+    position: 'absolute',
+    bottom: 8,
+    right: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    zIndex: 8,
+  },
+  loadingText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  errorOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(241, 245, 249, 0.92)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    zIndex: 6,
+  },
+  errorText: {
+    color: '#475569',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#166534',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  retryText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

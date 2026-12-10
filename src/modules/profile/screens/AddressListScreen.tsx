@@ -42,9 +42,33 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
 
   const handleSelectAddress = (address: SavedAddress) => {
     selectAddress(address.id);
-    const shortAddr = `${address.flatNo}, ${address.streetArea}`;
-    const fullAddr = `${address.flatNo}, ${address.streetArea}, ${address.city}, ${address.state} - ${address.pincode}`;
-    setManualLocation(shortAddr, fullAddr);
+    const shortAddr = `${address.flatNo ? address.flatNo + ', ' : ''}${address.streetArea}`;
+    const fullAddr = `${address.flatNo ? address.flatNo + ', ' : ''}${address.streetArea}, ${address.city}, ${address.state} - ${address.pincode}`;
+    const hasCoords =
+      typeof address.latitude === 'number' &&
+      typeof address.longitude === 'number' &&
+      Number.isFinite(address.latitude) &&
+      Number.isFinite(address.longitude) &&
+      !(address.latitude === 0 && address.longitude === 0);
+
+    setManualLocation(shortAddr, fullAddr, {
+      houseNumber: address.flatNo || '',
+      street: address.streetArea || '',
+      locality: address.streetArea || address.city || '',
+      city: address.city || '',
+      state: address.state || '',
+      postalCode: address.pincode || '',
+      country: address.country || '',
+      isLiveGps: false,
+      ...(hasCoords
+        ? {
+            coordinates: {
+              latitude: address.latitude as number,
+              longitude: address.longitude as number,
+            },
+          }
+        : {}),
+    });
 
     if (onSelectAndReturn) {
       onSelectAndReturn(address);

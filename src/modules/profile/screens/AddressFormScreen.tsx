@@ -7,7 +7,6 @@ import {
   KeyboardAvoidingView,
   Linking,
   Modal,
-  PermissionsAndroid,
   Platform,
   ScrollView,
   StyleSheet,
@@ -17,7 +16,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import DeviceInfo from 'react-native-device-info';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { API_SETTINGS, GOOGLE_SETTINGS } from '../../../app/config';
@@ -60,7 +58,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   const insets = useSafeAreaInsets();
   const { colors, borderRadius } = useTheme();
   const { user } = useAuth();
-  const { location, fetchLiveGpsLocation, setManualLocation } = useLocation();
+  const { location, fetchLiveGpsDetailed, setManualLocation } = useLocation();
   const { addresses, addAddress, updateAddress, setDefaultAddress, selectAddress } = useAddress();
   const { showStatusModal } = useStatusModal();
 
@@ -263,6 +261,8 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   }, [statesList, stateSearch]);
 
   const handleSelectCountry = async (selected: OdooCountry) => {
+    manualEditDirtyRef.current = true;
+    forwardGeocodeSeqRef.current += 1;
     setCountry(selected.name);
     setCountryId(selected.id);
     setShowCountryPicker(false);
@@ -287,6 +287,8 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   };
 
   const handleSelectState = (selected: OdooState) => {
+    manualEditDirtyRef.current = true;
+    forwardGeocodeSeqRef.current += 1;
     setState(selected.name);
     setStateId(selected.id);
     setShowStatePicker(false);
@@ -301,10 +303,42 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [isLocating, setIsLocating] = useState<boolean>(false);
   const [gpsDetected, setGpsDetected] = useState<boolean>(
-    Boolean(initialUseLiveLoc && (location.street || location.shortAddress)),
+    Boolean(
+      initialUseLiveLoc &&
+        (location.street ||
+          location.shortAddress ||
+          isValidCoordPair(location.coordinates?.latitude, location.coordinates?.longitude)),
+    ),
+  );
+  const [gpsAccuracyMeters, setGpsAccuracyMeters] = useState<number | undefined>(
+    initialUseLiveLoc ? location.accuracyMeters : undefined,
+  );
+  const [isGpsApproximate, setIsGpsApproximate] = useState<boolean>(
+    Boolean(initialUseLiveLoc && location.isApproximate),
+  );
+  const [geocodeFailed, setGeocodeFailed] = useState<boolean>(
+    Boolean(initialUseLiveLoc && location.geocodeFailed),
   );
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [mapZoom, setMapZoom] = useState<number>(16);
+  const [mapImageLoading, setMapImageLoading] = useState<boolean>(true);
+  const [mapImageError, setMapImageError] = useState<boolean>(false);
+  const [mapRetryNonce, setMapRetryNonce] = useState<number>(0);
+
+  // Race-condition & lifecycle guards for GPS detection vs manual typing/forward geocoding
+  const isMountedRef = useRef<boolean>(true);
+  const gpsGenerationRef = useRef<number>(0);
+  const forwardGeocodeSeqRef = useRef<number>(0);
+  const manualEditDirtyRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      gpsGenerationRef.current += 1;
+      forwardGeocodeSeqRef.current += 1;
+    };
+  }, []);
 
   const handleZoomIn = () => {
     setMapZoom(prev => Math.min(prev + 1, 19));
@@ -329,6 +363,11 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     const lon = coords && isValidCoordPair(coords.latitude, coords.longitude) ? coords.longitude : fallbackLon;
     return `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lon}&zoom=${mapZoom}&size=640x360&scale=2&maptype=roadmap&format=png&visual_refresh=true&key=${googleApiKey}`;
   }, [coords, mapZoom, googleApiKey]);
+
+  useEffect(() => {
+    setMapImageError(false);
+    setMapImageLoading(true);
+  }, [googleMapUri, mapRetryNonce]);
 
   // Sync GPS geocoded country cleanly with Odoo countries & states
   const syncCountryFromGeocode = async (countryName?: string, countryCode?: string) => {
@@ -369,6 +408,9 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
   // Bind reverse-geocoded GPS data directly into form inputs + lock exact coordinates signature
   const bindLocationToFields = (loc: Partial<UserLocation>) => {
+    manualEditDirtyRef.current = false;
+    forwardGeocodeSeqRef.current += 1;
+
     const resolvedStreet =
       loc.street ||
       loc.subLocality ||
@@ -404,6 +446,10 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     if (loc.country || loc.countryCode) {
       syncCountryFromGeocode(loc.country, loc.countryCode).catch(() => {});
     }
+
+    setGpsAccuracyMeters(loc.accuracyMeters);
+    setIsGpsApproximate(Boolean(loc.isApproximate));
+    setGeocodeFailed(Boolean(loc.geocodeFailed));
 
     if (loc.coordinates && isValidCoordPair(loc.coordinates.latitude, loc.coordinates.longitude)) {
       const nextLat = Number(loc.coordinates.latitude.toFixed(7));
@@ -466,80 +512,73 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     });
   };
 
-  const checkAndRequestPermission = async (): Promise<boolean> => {
-    if (Platform.OS !== 'android') return true;
-
-    try {
-      const fineCheck = await PermissionsAndroid.check(
-        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-      );
-      const coarseCheck = await PermissionsAndroid.check(
-        PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
-      );
-
-      if (fineCheck || coarseCheck) return true;
-
-      const results = await PermissionsAndroid.requestMultiple([
-        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-        PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
-      ]);
-
-      return (
-        results[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] ===
-          PermissionsAndroid.RESULTS.GRANTED ||
-        results[PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION] ===
-          PermissionsAndroid.RESULTS.GRANTED
-      );
-    } catch (err) {
-      console.warn('Permission check error:', err);
-      return false;
-    }
-  };
-
   const handleUseCurrentLocation = async (isAutoMount = false) => {
+    const requestGen = ++gpsGenerationRef.current;
+    forwardGeocodeSeqRef.current += 1;
+
+    if (!isAutoMount) {
+      manualEditDirtyRef.current = false;
+    }
+
     try {
       setIsLocating(true);
+      const result = await fetchLiveGpsDetailed();
 
-      const hasPermission = await checkAndRequestPermission();
-      if (!hasPermission) {
-        setIsLocating(false);
-        if (!isAutoMount) {
+      if (!isMountedRef.current || requestGen !== gpsGenerationRef.current) {
+        return;
+      }
+
+      // Never overwrite fields if the user already started editing manually
+      if (manualEditDirtyRef.current) {
+        return;
+      }
+
+      if (
+        result.location &&
+        isValidCoordPair(result.location.coordinates?.latitude, result.location.coordinates?.longitude)
+      ) {
+        bindLocationToFields(result.location);
+        return;
+      }
+
+      if (isAutoMount) {
+        return;
+      }
+
+      switch (result.errorCode) {
+        case 'PERMISSION_BLOCKED':
+        case 'PERMISSION_DENIED':
           showPermissionRequiredModal();
-        }
-        return;
-      }
-
-      let isGpsEnabled = true;
-      try {
-        isGpsEnabled = await DeviceInfo.isLocationEnabled();
-      } catch (checkErr) {
-        console.warn('DeviceInfo.isLocationEnabled error:', checkErr);
-      }
-
-      if (!isGpsEnabled) {
-        setIsLocating(false);
-        if (!isAutoMount) {
+          break;
+        case 'GPS_DISABLED':
           showGpsTurnOnModal();
-        }
-        return;
-      }
-
-      const liveLoc = await fetchLiveGpsLocation();
-      if (liveLoc && isValidCoordPair(liveLoc.coordinates?.latitude, liveLoc.coordinates?.longitude)) {
-        bindLocationToFields(liveLoc);
-      } else if (!isAutoMount) {
-        showStatusModal({
-          type: 'warning',
-          title: 'GPS Signal Unavailable',
-          message:
-            'Could not acquire live GPS signal. Please enter your address details below—we will match coordinates automatically when you save.',
-          buttonText: 'OK',
-        });
+          break;
+        case 'POOR_ACCURACY':
+          showStatusModal({
+            type: 'warning',
+            iconName: 'radio-outline',
+            title: 'Weak GPS Accuracy',
+            message:
+              'Your device returned an approximate location (>3 km radius). Please move near a window or outdoors, or enter your address details below.',
+            confirmText: 'Enter Manually',
+          });
+          break;
+        default:
+          showStatusModal({
+            type: 'warning',
+            title: 'GPS Signal Unavailable',
+            message:
+              'Could not acquire live GPS signal. Please enter your address details below—we will match coordinates automatically when you save.',
+            buttonText: 'OK',
+          });
+          break;
       }
     } catch (err) {
       console.warn('handleUseCurrentLocation error:', err);
     } finally {
-      setIsLocating(false);
+      if (isMountedRef.current && requestGen === gpsGenerationRef.current) {
+        setIsLocating(false);
+      }
     }
   };
 
@@ -777,14 +816,25 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     gpsDetected &&
     buildLocationSignature(streetArea, city, state, pincode) === gpsCoordsSignatureRef.current;
 
+  const accuracySuffix =
+    currentAddressMatchesGps && typeof gpsAccuracyMeters === 'number'
+      ? ` (±${Math.round(gpsAccuracyMeters)}m)`
+      : '';
+
   const statusText = isLocating
     ? 'DETECTING CURRENT GPS...'
+    : currentAddressMatchesGps && geocodeFailed
+    ? 'COORDINATES CAPTURED'
+    : currentAddressMatchesGps && isGpsApproximate
+    ? `APPROXIMATE GPS${accuracySuffix}`
     : currentAddressMatchesGps
-    ? 'CURRENT GPS DETECTED'
+    ? `CURRENT GPS DETECTED${accuracySuffix}`
     : 'ADDRESS LOCATION';
 
   const statusDotStyle = isLocating
     ? { backgroundColor: colors.primary }
+    : currentAddressMatchesGps && (isGpsApproximate || geocodeFailed)
+    ? styles.statusDotAmber
     : currentAddressMatchesGps
     ? styles.statusDotGreen
     : { backgroundColor: colors.textTertiary };
@@ -806,7 +856,10 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
       .join(', ');
     if (!query) return;
 
+    const seq = ++forwardGeocodeSeqRef.current;
     const resolved = await forwardGeocodeAddress(query);
+    if (!isMountedRef.current || seq !== forwardGeocodeSeqRef.current) return;
+
     if (resolved?.coordinates && isValidCoordPair(resolved.coordinates.latitude, resolved.coordinates.longitude)) {
       setCoords({
         latitude: Number(resolved.coordinates.latitude.toFixed(7)),
@@ -848,10 +901,22 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
             {/* Non-interactive Map Preview Canvas */}
             <View style={[styles.mapCanvas, { backgroundColor: colors.surfaceVariant }]}>
               <Image
-                key={googleMapUri}
+                key={`${googleMapUri}#${mapRetryNonce}`}
                 source={{ uri: googleMapUri }}
                 style={StyleSheet.absoluteFill}
                 resizeMode="cover"
+                onLoadStart={() => {
+                  setMapImageLoading(true);
+                  setMapImageError(false);
+                }}
+                onLoad={() => {
+                  setMapImageLoading(false);
+                  setMapImageError(false);
+                }}
+                onError={() => {
+                  setMapImageLoading(false);
+                  setMapImageError(true);
+                }}
               />
 
               {/* Top Map Status Bar */}
@@ -863,20 +928,48 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
                 {coordsLabel ? (
                   <View style={[styles.mapBadge, styles.mapBadgeOverlay]}>
-                    <Ionicons name="checkmark-circle" size={11} color="#10B981" style={styles.gap4} />
+                    <Ionicons
+                      name={isGpsApproximate || geocodeFailed ? 'alert-circle' : 'checkmark-circle'}
+                      size={11}
+                      color={isGpsApproximate || geocodeFailed ? '#F59E0B' : '#10B981'}
+                      style={styles.gap4}
+                    />
                     <Text style={styles.mapBadgeText}>{coordsLabel}</Text>
                   </View>
                 ) : null}
               </View>
 
-              {/* Centered Location Marker */}
-              <View pointerEvents="none" style={styles.centerPinContainer}>
-                <View style={[styles.pinPulseRing, { backgroundColor: `${colors.primary}30` }]} />
-                <View style={[styles.pinCircle, { backgroundColor: colors.primary }]}>
-                  <Ionicons name="location" size={20} color={colors.onPrimary} />
+              {mapImageLoading && !mapImageError ? (
+                <View style={styles.mapLoadingBadge}>
+                  <ActivityIndicator size="small" color={colors.primary} />
                 </View>
-                <View style={styles.pinShadow} />
-              </View>
+              ) : null}
+
+              {mapImageError ? (
+                <View style={styles.mapFallbackOverlay}>
+                  <Ionicons name="map-outline" size={26} color={colors.textSecondary} />
+                  <Text style={[styles.mapFallbackText, { color: colors.textSecondary }]}>
+                    Map preview unavailable
+                  </Text>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => setMapRetryNonce(n => n + 1)}
+                    style={[styles.mapRetryBtn, { backgroundColor: colors.primary }]}
+                  >
+                    <Ionicons name="refresh" size={13} color={colors.onPrimary} style={styles.gap4} />
+                    <Text style={[styles.mapRetryBtnText, { color: colors.onPrimary }]}>Retry Map</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                /* Centered Location Marker */
+                <View pointerEvents="none" style={styles.centerPinContainer}>
+                  <View style={[styles.pinPulseRing, { backgroundColor: `${colors.primary}30` }]} />
+                  <View style={[styles.pinCircle, { backgroundColor: colors.primary }]}>
+                    <Ionicons name="location" size={20} color={colors.onPrimary} />
+                  </View>
+                  <View style={styles.pinShadow} />
+                </View>
+              )}
 
               {/* Floating Zoom Controls */}
               <View style={styles.zoomControlsCol}>
@@ -944,8 +1037,21 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   <Text style={[styles.locationSubtitle, { color: colors.textSecondary }]} numberOfLines={2}>
                     {city
                       ? `${city}${state ? `, ${state}` : ''}${pincode ? ` - ${pincode}` : ''}`
+                      : currentAddressMatchesGps && geocodeFailed
+                      ? 'GPS coordinates captured. Enter street, city & pincode below.'
                       : 'Tap Use Current GPS to fill street, city, state & pincode'}
                   </Text>
+
+                  {currentAddressMatchesGps && (geocodeFailed || isGpsApproximate) ? (
+                    <View style={styles.approxBanner}>
+                      <Ionicons name="warning-outline" size={13} color="#B45309" style={styles.gap4} />
+                      <Text style={styles.approxBannerText}>
+                        {geocodeFailed
+                          ? 'Address lookup unavailable — coordinates saved. Please verify fields below.'
+                          : `Approximate fix${accuracySuffix}. Please confirm your exact street & pincode.`}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
               </View>
 
@@ -1118,6 +1224,9 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                     onBlur={handleManualLocationBlur}
                     onChangeText={text => {
                       const clean = text.replace(/\D/g, '');
+                      manualEditDirtyRef.current = true;
+                      forwardGeocodeSeqRef.current += 1;
+                      setGeocodeFailed(false);
                       setPincode(clean);
                       if (errors.pincode) setErrors(prev => ({ ...prev, pincode: '' }));
                     }}
@@ -1161,6 +1270,9 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                     onFocus={() => setFocusedField('city')}
                     onBlur={handleManualLocationBlur}
                     onChangeText={text => {
+                      manualEditDirtyRef.current = true;
+                      forwardGeocodeSeqRef.current += 1;
+                      setGeocodeFailed(false);
                       setCity(text);
                       if (errors.city) setErrors(prev => ({ ...prev, city: '' }));
                     }}
@@ -1288,6 +1400,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   onFocus={() => setFocusedField('flatNo')}
                   onBlur={() => setFocusedField(null)}
                   onChangeText={text => {
+                    manualEditDirtyRef.current = true;
                     setFlatNo(text);
                     if (errors.flatNo) setErrors(prev => ({ ...prev, flatNo: '' }));
                   }}
@@ -1332,6 +1445,9 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   onFocus={() => setFocusedField('streetArea')}
                   onBlur={handleManualLocationBlur}
                   onChangeText={text => {
+                    manualEditDirtyRef.current = true;
+                    forwardGeocodeSeqRef.current += 1;
+                    setGeocodeFailed(false);
                     setStreetArea(text);
                     if (errors.streetArea) setErrors(prev => ({ ...prev, streetArea: '' }));
                   }}
@@ -1848,6 +1964,64 @@ const styles = StyleSheet.create({
   },
   statusDotGreen: {
     backgroundColor: '#10B981',
+  },
+  statusDotAmber: {
+    backgroundColor: '#F59E0B',
+  },
+  mapLoadingBadge: {
+    position: 'absolute',
+    left: 10,
+    bottom: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    padding: 6,
+    borderRadius: 16,
+    zIndex: 8,
+  },
+  mapFallbackOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    gap: 6,
+    zIndex: 4,
+  },
+  mapFallbackText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  mapRetryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    marginTop: 2,
+  },
+  mapRetryBtnText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  approxBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FDE68A',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    marginTop: 6,
+  },
+  approxBannerText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#92400E',
+    lineHeight: 15,
   },
   detectedPillText: {
     fontSize: 10,

@@ -40,7 +40,31 @@ export const LocationPickerModal: React.FC = () => {
     selectAddress(item.id);
     const shortAddr = `${item.flatNo ? item.flatNo + ', ' : ''}${item.streetArea}`;
     const fullAddr = `${item.flatNo ? item.flatNo + ', ' : ''}${item.streetArea}, ${item.city}, ${item.state} - ${item.pincode}`;
-    setManualLocation(shortAddr, fullAddr);
+    const hasCoords =
+      typeof item.latitude === 'number' &&
+      typeof item.longitude === 'number' &&
+      Number.isFinite(item.latitude) &&
+      Number.isFinite(item.longitude) &&
+      !(item.latitude === 0 && item.longitude === 0);
+
+    setManualLocation(shortAddr, fullAddr, {
+      houseNumber: item.flatNo || '',
+      street: item.streetArea || '',
+      locality: item.streetArea || item.city || '',
+      city: item.city || '',
+      state: item.state || '',
+      postalCode: item.pincode || '',
+      country: item.country || '',
+      isLiveGps: false,
+      ...(hasCoords
+        ? {
+            coordinates: {
+              latitude: item.latitude as number,
+              longitude: item.longitude as number,
+            },
+          }
+        : {}),
+    });
     closeLocationPicker();
   };
 
