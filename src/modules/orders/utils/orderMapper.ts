@@ -93,7 +93,7 @@ export const mapOdooSaleOrderToOrder = (
       totalAmount: 0,
       savings: 0,
       paymentMode: 'Cash on Delivery',
-      deliveryAddress: 'Chennai, Tamil Nadu',
+      deliveryAddress: 'Delivery address unavailable',
     };
   }
 

@@ -44,6 +44,10 @@ export async function callOdooRpc<T = any>(
   const password = auth?.password !== undefined ? auth.password : ODOO_CONFIG.PASSWORD;
 
   const rpcId = ++rpcCounter;
+  const hasKwargs = Boolean(kwargs && Object.keys(kwargs).length > 0);
+  const executeArgs = hasKwargs
+    ? [db, uid, password, model, method, args, kwargs]
+    : [db, uid, password, model, method, args];
 
   try {
     const response = await axiosInstance({
@@ -58,7 +62,7 @@ export async function callOdooRpc<T = any>(
         params: {
           service: 'object',
           method: 'execute_kw',
-          args: [db, uid, password, model, method, args, kwargs],
+          args: executeArgs,
         },
         id: rpcId,
       },

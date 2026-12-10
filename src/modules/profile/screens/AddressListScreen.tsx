@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   FlatList,
   StyleSheet,
@@ -39,9 +39,23 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
   } = useAddress();
   const { setManualLocation } = useLocation();
   const { showStatusModal } = useStatusModal();
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const handleSelectAddress = (address: SavedAddress) => {
-    selectAddress(address.id);
+  const syncLocationWithAddress = (address: SavedAddress | null) => {
+    if (!address) {
+      setManualLocation('', '', {
+        houseNumber: '',
+        street: '',
+        locality: '',
+        city: '',
+        state: '',
+        postalCode: '',
+        country: '',
+        isLiveGps: false,
+      });
+      return;
+    }
+
     const shortAddr = `${address.flatNo ? address.flatNo + ', ' : ''}${address.streetArea}`;
     const fullAddr = `${address.flatNo ? address.flatNo + ', ' : ''}${address.streetArea}, ${address.city}, ${address.state} - ${address.pincode}`;
     const hasCoords =
@@ -69,6 +83,11 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
           }
         : {}),
     });
+  };
+
+  const handleSelectAddress = (address: SavedAddress) => {
+    selectAddress(address.id);
+    syncLocationWithAddress(address);
 
     if (onSelectAndReturn) {
       onSelectAndReturn(address);
@@ -76,6 +95,7 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
   };
 
   const handleDeletePrompt = (address: SavedAddress) => {
+    if (deletingId) return;
     showStatusModal({
       type: 'confirm',
       title: 'Remove Address',
@@ -83,7 +103,30 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
       confirmText: 'Remove',
       cancelText: 'Cancel',
       isDestructive: true,
-      onConfirm: () => deleteAddress(address.id),
+      onConfirm: async () => {
+        if (deletingId) return;
+        setDeletingId(address.id);
+        try {
+          const remainingAfter = addresses.filter(a => String(a.id) !== String(address.id));
+          const wasSelected = String(selectedAddress?.id) === String(address.id);
+          await deleteAddress(address.id);
+
+          if (wasSelected) {
+            const nextAddr = remainingAfter.find(a => a.isDefault) || remainingAfter[0] || null;
+            syncLocationWithAddress(nextAddr);
+          }
+        } catch (err: any) {
+          showStatusModal({
+            type: 'error',
+            title: 'Could Not Delete Address',
+            message:
+              err?.message || 'Failed to delete this delivery address. Please try again.',
+            buttonText: 'OK',
+          });
+        } finally {
+          setDeletingId(null);
+        }
+      },
     });
   };
 
@@ -196,9 +239,11 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
 
             <TouchableOpacity
               onPress={() => handleDeletePrompt(item)}
+              disabled={deletingId === item.id}
               activeOpacity={0.7}
               style={[
                 styles.iconActionBtn,
+                deletingId === item.id ? styles.opacityMuted : styles.opacityFull,
                 { backgroundColor: colors.surfaceVariant, borderColor: colors.border },
               ]}
             >

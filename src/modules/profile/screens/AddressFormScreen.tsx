@@ -81,11 +81,10 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     addressToEdit?.city || (initialUseLiveLoc ? location.city || '' : ''),
   );
   const [country, setCountry] = useState<string>(
-    addressToEdit?.country ||
-      (initialUseLiveLoc && location.country ? location.country : API_SETTINGS.defaultCountry || 'India'),
+    addressToEdit?.country || (initialUseLiveLoc && location.country ? location.country : ''),
   );
-  const [countryId, setCountryId] = useState<number>(
-    addressToEdit?.countryId || API_SETTINGS.defaultCountryId || 104,
+  const [countryId, setCountryId] = useState<number | undefined>(
+    addressToEdit?.countryId,
   );
   const [state, setState] = useState<string>(
     addressToEdit?.state || (initialUseLiveLoc ? location.state || '' : ''),
@@ -100,7 +99,6 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     addressToEdit?.streetArea ||
       (initialUseLiveLoc ? location.street || location.locality || location.shortAddress || '' : ''),
   );
-  const [landmark, setLandmark] = useState<string>(addressToEdit?.landmark || '');
   const [addressType, setAddressType] = useState<AddressType>(addressToEdit?.type || 'HOME');
   const [isDefault, setIsDefault] = useState<boolean>(
     addressToEdit ? addressToEdit.isDefault : addresses.length === 0,
@@ -164,10 +162,11 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
   const countriesListRef = useRef<OdooCountry[]>([]);
   countriesListRef.current = countriesList;
-  const countryIdRef = useRef<number>(countryId);
+  const countryIdRef = useRef<number | undefined>(countryId);
   countryIdRef.current = countryId;
 
   const initialCountryIdRef = useRef(countryId);
+  const initialCountryNameRef = useRef(country);
   const initialStateRef = useRef(state);
 
   // Fetch Odoo Countries and States on mount
@@ -177,38 +176,51 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     const loadCountriesAndStates = async () => {
       setLoadingLocations(true);
       const initCountryId = initialCountryIdRef.current;
+      const initCountryName = initialCountryNameRef.current;
       const initState = initialStateRef.current;
+      let resolvedCountryId = initCountryId;
       try {
         const fetchedCountries = await CustomerService.getCountries();
         if (isMounted && fetchedCountries.length > 0) {
           setCountriesList(fetchedCountries);
           countriesListRef.current = fetchedCountries;
-          if (!initCountryId) {
-            const india = fetchedCountries.find(
-              c => c.code?.toUpperCase() === 'IN' || c.name.toLowerCase() === 'india',
-            );
-            if (india) {
-              setCountryId(india.id);
-              setCountry(india.name);
+          if (!resolvedCountryId) {
+            const matchedCountry =
+              (initCountryName
+                ? fetchedCountries.find(
+                    c => c.name.toLowerCase() === initCountryName.toLowerCase(),
+                  )
+                : undefined) ||
+              fetchedCountries.find(
+                c => c.code?.toUpperCase() === 'IN' || c.name.toLowerCase() === 'india',
+              ) ||
+              fetchedCountries[0];
+            if (matchedCountry) {
+              resolvedCountryId = matchedCountry.id;
+              setCountryId(matchedCountry.id);
+              if (!initCountryName) {
+                setCountry(matchedCountry.name);
+              }
             }
           }
         }
 
-        const activeCountryId = initCountryId || 104;
-        setLoadingStates(true);
-        const fetchedStates = await CustomerService.getStates(activeCountryId);
-        if (isMounted && fetchedStates.length > 0) {
-          setStatesList(fetchedStates);
-          if (initState) {
-            const matched = fetchedStates.find(
-              s =>
-                s.name.toLowerCase() === initState.toLowerCase() ||
-                initState.toLowerCase().includes(s.name.toLowerCase()) ||
-                (s.code && initState.toUpperCase() === s.code.toUpperCase()),
-            );
-            if (matched) {
-              setStateId(matched.id);
-              setState(matched.name);
+        if (resolvedCountryId) {
+          setLoadingStates(true);
+          const fetchedStates = await CustomerService.getStates(resolvedCountryId);
+          if (isMounted && fetchedStates.length > 0) {
+            setStatesList(fetchedStates);
+            if (initState) {
+              const matched = fetchedStates.find(
+                s =>
+                  s.name.toLowerCase() === initState.toLowerCase() ||
+                  initState.toLowerCase().includes(s.name.toLowerCase()) ||
+                  (s.code && initState.toUpperCase() === s.code.toUpperCase()),
+              );
+              if (matched) {
+                setStateId(matched.id);
+                setState(matched.name);
+              }
             }
           }
         }
@@ -729,62 +741,54 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     try {
       const cleanPhone = receiverPhone.replace(/\D/g, '').slice(-10);
       const resolvedGeo = await resolveCoordinatesForSave();
+      const matchedCountryObj = countriesList.find(
+        c => c.name.toLowerCase() === country.trim().toLowerCase(),
+      );
+      const effectiveCountryId = countryId ?? matchedCountryObj?.id;
+
+      const commonAddressFields = {
+        name: receiverName.trim(),
+        phone: cleanPhone,
+        pincode: pincode.trim(),
+        flatNo: flatNo.trim(),
+        streetArea: streetArea.trim(),
+        city: city.trim(),
+        state: state.trim(),
+        stateId,
+        country: country.trim(),
+        countryId: effectiveCountryId,
+        type: addressType,
+        isDefault,
+        latitude: resolvedGeo.latitude,
+        longitude: resolvedGeo.longitude,
+      };
 
       if (isEditing && addressToEdit) {
-        await updateAddress(addressToEdit.id, {
-          name: receiverName.trim(),
-          phone: cleanPhone,
-          pincode: pincode.trim(),
-          flatNo: flatNo.trim(),
-          streetArea: streetArea.trim(),
-          landmark: landmark.trim() || undefined,
-          city: city.trim(),
-          state: state.trim(),
-          stateId,
-          country: country.trim() || 'India',
-          countryId: countryId || 104,
-          type: addressType,
-          isDefault,
-          latitude: resolvedGeo.latitude,
-          longitude: resolvedGeo.longitude,
-        });
+        await updateAddress(addressToEdit.id, commonAddressFields);
         if (isDefault) {
-          await setDefaultAddress(addressToEdit.id);
+          await setDefaultAddress(addressToEdit.id, {
+            ...commonAddressFields,
+            id: addressToEdit.id,
+          });
         }
         selectAddress(addressToEdit.id);
       } else {
-        const saved = await addAddress({
-          name: receiverName.trim(),
-          phone: cleanPhone,
-          pincode: pincode.trim(),
-          flatNo: flatNo.trim(),
-          streetArea: streetArea.trim(),
-          landmark: landmark.trim() || undefined,
-          city: city.trim(),
-          state: state.trim(),
-          stateId,
-          country: country.trim() || 'India',
-          countryId: countryId || 104,
-          type: addressType,
-          isDefault,
-          latitude: resolvedGeo.latitude,
-          longitude: resolvedGeo.longitude,
-        });
+        const saved = await addAddress(commonAddressFields);
         selectAddress(saved.id);
         if (isDefault) {
-          await setDefaultAddress(saved.id);
+          await setDefaultAddress(saved.id, saved);
         }
       }
 
       // Sync active global location state with saved address + accurate coords
       const shortAddr = `${flatNo.trim()}, ${streetArea.trim()}`;
-      const fullAddr = `${flatNo.trim()}, ${landmark ? landmark.trim() + ', ' : ''}${streetArea.trim()}, ${city.trim()}, ${state.trim()} - ${pincode.trim()}`;
+      const fullAddr = `${flatNo.trim()}, ${streetArea.trim()}, ${city.trim()}, ${state.trim()} - ${pincode.trim()}`;
       setManualLocation(shortAddr, fullAddr, {
         locality: streetArea.trim(),
         city: city.trim(),
         state: state.trim(),
         postalCode: pincode.trim(),
-        country: country.trim() || 'India',
+        country: country.trim(),
         isLiveGps: resolvedGeo.fromGps,
         ...(resolvedGeo.latitude !== undefined && resolvedGeo.longitude !== undefined
           ? { coordinates: { latitude: resolvedGeo.latitude, longitude: resolvedGeo.longitude } }
@@ -1458,38 +1462,6 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   {errors.streetArea}
                 </Text>
               ) : null}
-            </View>
-
-            {/* Nearby Landmark (Optional) */}
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                Nearby Landmark (Optional)
-              </Text>
-              <View
-                style={[
-                  styles.inputContainer,
-                  {
-                    backgroundColor: colors.surfaceVariant,
-                    borderColor: focusedField === 'landmark' ? colors.primary : colors.border,
-                  },
-                ]}
-              >
-                <Ionicons
-                  name="flag-outline"
-                  size={17}
-                  color={focusedField === 'landmark' ? colors.primary : colors.textTertiary}
-                  style={styles.fieldLeadingIcon}
-                />
-                <TextInput
-                  style={[styles.inputField, { color: colors.textPrimary }]}
-                  placeholder="e.g. Near Nilgiris Supermarket or Water Tank"
-                  placeholderTextColor={colors.inputPlaceholder}
-                  value={landmark}
-                  onFocus={() => setFocusedField('landmark')}
-                  onBlur={() => setFocusedField(null)}
-                  onChangeText={setLandmark}
-                />
-              </View>
             </View>
           </View>
 

@@ -4,13 +4,13 @@ import { callOdooRpc, callOdooCustomApi, ODOO_CONFIG } from '../../../app/config
 export interface CustomerAddressPayload {
   parentId?: number | string;
   type?: 'contact' | 'delivery' | 'invoice' | 'other';
-  name: string;
+  name?: string;
   phone?: string;
   mobile?: string;
-  street: string;
+  street?: string;
   street2?: string;
-  city: string;
-  zip: string;
+  city?: string;
+  zip?: string;
   stateId?: number;
   countryId?: number;
   state_id?: number | string;
@@ -54,13 +54,11 @@ export class CustomerService {
         },
       );
       const list = Array.isArray(res?.result) ? res.result : Array.isArray(res) ? res : [];
-      if (list.length > 0) {
-        return list;
-      }
+      return list;
     } catch (err) {
       console.warn('[CustomerService.getCountries] error:', err);
+      return [];
     }
-    return [{ id: 104, name: 'India', code: 'IN' }];
   }
 
   /**
@@ -84,20 +82,11 @@ export class CustomerService {
         },
       );
       const list = Array.isArray(res?.result) ? res.result : Array.isArray(res) ? res : [];
-      if (list.length > 0) {
-        return list;
-      }
+      return list;
     } catch (err) {
       console.warn('[CustomerService.getStates] error:', err);
+      return [];
     }
-    return [
-      { id: 607, name: 'Tamil Nadu', code: 'TN', country_id: 104 },
-      { id: 598, name: 'Karnataka', code: 'KA', country_id: 104 },
-      { id: 600, name: 'Kerala', code: 'KL', country_id: 104 },
-      { id: 582, name: 'Andhra Pradesh', code: 'AP', country_id: 104 },
-      { id: 610, name: 'Telangana', code: 'TS', country_id: 104 },
-      { id: 602, name: 'Maharashtra', code: 'MH', country_id: 104 },
-    ];
   }
 
   /**
@@ -122,12 +111,12 @@ export class CustomerService {
       const rawList = Array.isArray(res?.result)
         ? res.result
         : Array.isArray(res?.result?.addresses)
-        ? res.result.addresses
-        : Array.isArray(res?.result?.address_list)
-        ? res.result.address_list
-        : Array.isArray(res?.result?.delivery_addresses)
-        ? res.result.delivery_addresses
-        : [];
+          ? res.result.addresses
+          : Array.isArray(res?.result?.address_list)
+            ? res.result.address_list
+            : Array.isArray(res?.result?.delivery_addresses)
+              ? res.result.delivery_addresses
+              : [];
 
       if (rawList.length > 0) {
         return { result: rawList };
@@ -258,6 +247,103 @@ export class CustomerService {
   }
 
   /**
+   * Builds a clean `res.partner` field dictionary directly from caller payload
+   * without injecting any hardcoded fallback city/zip/country/name values.
+   */
+  private static buildPartnerAddressValues(
+        payload: Partial<CustomerAddressPayload>,
+        options?: { defaultType?: 'contact' | 'delivery' | 'invoice' | 'other'; omitType?: boolean },
+      ): Record<string, any> {
+    const data: Record<string, any> = {};
+
+    if (!options?.omitType && (payload.type || options?.defaultType)) {
+      data.type = payload.type || options?.defaultType;
+    }
+    if (payload.name && payload.name.trim()) data.name = payload.name.trim();
+    if (payload.street && payload.street.trim()) data.street = payload.street.trim();
+    if (payload.street2 !== undefined) data.street2 = payload.street2;
+    if (payload.city && payload.city.trim()) data.city = payload.city.trim();
+    if (payload.zip && payload.zip.trim()) data.zip = payload.zip.trim();
+    if (payload.phone && payload.phone.trim()) data.phone = payload.phone.trim();
+    if (payload.mobile && payload.mobile.trim()) data.mobile = payload.mobile.trim();
+
+    const latRaw = payload.latitude ?? payload.partner_latitude;
+    const lonRaw = payload.longitude ?? payload.partner_longitude;
+    const latNum =
+      latRaw !== undefined &&
+        latRaw !== null &&
+        Number.isFinite(Number(latRaw)) &&
+        Number(latRaw) !== 0
+        ? Number(Number(latRaw).toFixed(7))
+        : undefined;
+    const lonNum =
+      lonRaw !== undefined &&
+        lonRaw !== null &&
+        Number.isFinite(Number(lonRaw)) &&
+        Number(lonRaw) !== 0
+        ? Number(Number(lonRaw).toFixed(7))
+        : undefined;
+
+    if (latNum !== undefined) {
+      data.latitude = latNum;
+      data.partner_latitude = latNum;
+    }
+    if (lonNum !== undefined) {
+      data.longitude = lonNum;
+      data.partner_longitude = lonNum;
+    }
+
+    const cId = payload.country_id ?? payload.countryId;
+    if (cId !== undefined && cId !== null && cId !== '') {
+      const numCId = Number(cId);
+      data.country_id = !isNaN(numCId) ? numCId : cId;
+    }
+
+    const sId = payload.state_id ?? payload.stateId;
+    if (sId !== undefined && sId !== null && sId !== '') {
+      const numSId = Number(sId);
+      data.state_id = !isNaN(numSId) ? numSId : sId;
+    }
+
+    return data;
+  }
+
+  /**
+   * Executes a `res.partner` write/create RPC with safe fallback if the backend
+   * lacks either `latitude`/`longitude` or `partner_latitude`/`partner_longitude`.
+   */
+  private static async executeWithGeoFieldFallback<T>(
+    baseValues: Record<string, any>,
+    executor: (values: Record<string, any>) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await executor(baseValues);
+    } catch (rpcErr: any) {
+      const errStr = String(rpcErr?.message || rpcErr || '');
+      if (errStr.includes('latitude') || errStr.includes('longitude')) {
+        const onlyPartnerGeo = { ...baseValues };
+        delete onlyPartnerGeo.latitude;
+        delete onlyPartnerGeo.longitude;
+        try {
+          return await executor(onlyPartnerGeo);
+        } catch {
+          const onlyCustomGeo = { ...baseValues };
+          delete onlyCustomGeo.partner_latitude;
+          delete onlyCustomGeo.partner_longitude;
+          try {
+            return await executor(onlyCustomGeo);
+          } catch {
+            delete onlyCustomGeo.latitude;
+            delete onlyCustomGeo.longitude;
+            return await executor(onlyCustomGeo);
+          }
+        }
+      }
+      throw rpcErr;
+    }
+  }
+
+  /**
    * Creates a new delivery address for the customer.
    * Postman: "POST Customer Address" (Customer item 3)
    */
@@ -272,71 +358,12 @@ export class CustomerService {
 
     const partnerData: Record<string, any> = {
       parent_id: pid,
-      type: payload.type || 'delivery',
-      name: payload.name,
-      street: payload.street,
-      ...(payload.street2 ? { street2: payload.street2 } : {}),
-      city: payload.city,
-      zip: payload.zip,
-      ...(payload.phone ? { phone: payload.phone } : {}),
-      ...(payload.mobile ? { mobile: payload.mobile } : {}),
+      ...CustomerService.buildPartnerAddressValues(payload, { defaultType: 'delivery' }),
     };
 
-    const latRaw = payload.latitude ?? payload.partner_latitude;
-    const lonRaw = payload.longitude ?? payload.partner_longitude;
-    const latNum = latRaw !== undefined && latRaw !== null && Number.isFinite(Number(latRaw)) && Number(latRaw) !== 0
-      ? Number(Number(latRaw).toFixed(7))
-      : undefined;
-    const lonNum = lonRaw !== undefined && lonRaw !== null && Number.isFinite(Number(lonRaw)) && Number(lonRaw) !== 0
-      ? Number(Number(lonRaw).toFixed(7))
-      : undefined;
-
-    if (latNum !== undefined) {
-      partnerData.latitude = latNum;
-      partnerData.partner_latitude = latNum;
-    }
-    if (lonNum !== undefined) {
-      partnerData.longitude = lonNum;
-      partnerData.partner_longitude = lonNum;
-    }
-
-    const cId = payload.country_id ?? payload.countryId;
-    if (cId !== undefined && cId !== null && cId !== '') {
-      const numCId = Number(cId);
-      partnerData.country_id = !isNaN(numCId) ? numCId : cId;
-    }
-
-    const sId = payload.state_id ?? payload.stateId;
-    if (sId !== undefined && sId !== null && sId !== '') {
-      const numSId = Number(sId);
-      partnerData.state_id = !isNaN(numSId) ? numSId : sId;
-    }
-
-    try {
-      return await callOdooRpc('res.partner', 'create', [partnerData]);
-    } catch (rpcErr: any) {
-      const errStr = String(rpcErr?.message || rpcErr || '');
-      if (errStr.includes('latitude') || errStr.includes('longitude')) {
-        const onlyGeoData = { ...partnerData };
-        delete onlyGeoData.latitude;
-        delete onlyGeoData.longitude;
-        try {
-          return await callOdooRpc('res.partner', 'create', [onlyGeoData]);
-        } catch {
-          const onlyCustomGeo = { ...partnerData };
-          delete onlyCustomGeo.partner_latitude;
-          delete onlyCustomGeo.partner_longitude;
-          try {
-            return await callOdooRpc('res.partner', 'create', [onlyCustomGeo]);
-          } catch {
-            delete onlyCustomGeo.latitude;
-            delete onlyCustomGeo.longitude;
-            return await callOdooRpc('res.partner', 'create', [onlyCustomGeo]);
-          }
-        }
-      }
-      throw rpcErr;
-    }
+    return CustomerService.executeWithGeoFieldFallback(partnerData, vals =>
+      callOdooRpc('res.partner', 'create', [vals]),
+    );
   }
 
   /**
@@ -347,108 +374,184 @@ export class CustomerService {
     addressId: number | string,
     payload: Partial<CustomerAddressPayload>,
   ): Promise<any> {
-    const updateData: Record<string, any> = {};
-    if (payload.name) updateData.name = payload.name;
-    if (payload.street) updateData.street = payload.street;
-    if (payload.street2 !== undefined) updateData.street2 = payload.street2;
-    if (payload.city) updateData.city = payload.city;
-    if (payload.zip) updateData.zip = payload.zip;
-    if (payload.phone) updateData.phone = payload.phone;
-    if (payload.mobile) updateData.mobile = payload.mobile;
-    if (payload.type) updateData.type = payload.type;
+      const idNum = Number(addressId);
+      if (!Number.isInteger(idNum) || idNum <= 0) {
+        throw new Error('Valid delivery address ID is required to update address');
+      }
 
-    const latRaw = payload.latitude ?? payload.partner_latitude;
-    const lonRaw = payload.longitude ?? payload.partner_longitude;
-    const latNum = latRaw !== undefined && latRaw !== null && Number.isFinite(Number(latRaw)) && Number(latRaw) !== 0
-      ? Number(Number(latRaw).toFixed(7))
-      : undefined;
-    const lonNum = lonRaw !== undefined && lonRaw !== null && Number.isFinite(Number(lonRaw)) && Number(lonRaw) !== 0
-      ? Number(Number(lonRaw).toFixed(7))
-      : undefined;
+      const updateData = CustomerService.buildPartnerAddressValues(payload);
 
-    if (latNum !== undefined) {
-      updateData.latitude = latNum;
-      updateData.partner_latitude = latNum;
-    }
-    if (lonNum !== undefined) {
-      updateData.longitude = lonNum;
-      updateData.partner_longitude = lonNum;
+      return CustomerService.executeWithGeoFieldFallback(updateData, vals =>
+        callOdooRpc('res.partner', 'write', [[idNum], vals]),
+      );
     }
 
-    const cId = payload.country_id ?? payload.countryId;
-    if (cId !== undefined && cId !== null && cId !== '') {
-      const numCId = Number(cId);
-      updateData.country_id = !isNaN(numCId) ? numCId : cId;
+  /**
+   * Deletes a customer delivery address in Odoo (`res.partner` `unlink`).
+   * Matches JSON-RPC: execute_kw(db, uid, password, 'res.partner', 'unlink', [[id]])
+   *
+   * - Guards against unlinking the customer's main account partner record (`parentPartnerId`).
+   * - Treats `MissingError` (already removed on server) as deleted cleanly.
+   * - When a child delivery partner is referenced by historical sale orders, pickings, or
+   *   invoices (`ForeignKeyViolation` / restrict constraint), safely archives it (`active: false`)
+   *   so it disappears from delivery address lists without corrupting order history.
+   */
+  static async deleteCustomerAddress(
+      addressId: number | string,
+      parentPartnerId?: number | string | null,
+    ): Promise<boolean> {
+    const rawId = String(addressId || '').trim();
+    if (rawId.startsWith('addr_')) {
+      return true;
     }
 
-    const sId = payload.state_id ?? payload.stateId;
-    if (sId !== undefined && sId !== null && sId !== '') {
-      const numSId = Number(sId);
-      updateData.state_id = !isNaN(numSId) ? numSId : sId;
+    const idNum = Number(rawId);
+    if (!Number.isInteger(idNum) || idNum <= 0) {
+      throw new Error('Invalid delivery address ID.');
+    }
+
+    const parentNum =
+      parentPartnerId !== undefined && parentPartnerId !== null && parentPartnerId !== ''
+        ? Number(parentPartnerId)
+        : null;
+    if (parentNum && Number.isInteger(parentNum) && idNum === parentNum) {
+      throw new Error(
+        'Your primary account contact address cannot be deleted. You can edit its details instead.',
+      );
     }
 
     try {
-      return await callOdooRpc(
-        'res.partner',
-        'write',
-        [[Number(addressId)], updateData],
-      );
-    } catch (rpcErr: any) {
-      const errStr = String(rpcErr?.message || rpcErr || '');
-      if (errStr.includes('latitude') || errStr.includes('longitude')) {
-        const onlyGeoData = { ...updateData };
-        delete onlyGeoData.latitude;
-        delete onlyGeoData.longitude;
-        try {
-          return await callOdooRpc(
-            'res.partner',
-            'write',
-            [[Number(addressId)], onlyGeoData],
-          );
-        } catch {
-          const onlyCustomGeo = { ...updateData };
-          delete onlyCustomGeo.partner_latitude;
-          delete onlyCustomGeo.partner_longitude;
-          try {
-            return await callOdooRpc(
-              'res.partner',
-              'write',
-              [[Number(addressId)], onlyCustomGeo],
-            );
-          } catch {
-            delete onlyCustomGeo.latitude;
-            delete onlyCustomGeo.longitude;
-            return await callOdooRpc(
-              'res.partner',
-              'write',
-              [[Number(addressId)], onlyCustomGeo],
-            );
-          }
-        }
+      const res = await callOdooRpc('res.partner', 'unlink', [[idNum]]);
+      if (res?.result === false) {
+        throw new Error('Server could not delete this delivery address.');
       }
+      return true;
+    } catch (rpcErr: any) {
+      const msg = String(rpcErr?.message || rpcErr || '');
+      const lower = msg.toLowerCase();
+
+      // Record already deleted on Odoo server
+      if (
+        lower.includes('does not exist or has been deleted') ||
+        lower.includes('missingerror')
+      ) {
+        return true;
+      }
+
+      // Referenced by historical sales orders, deliveries, or invoices -> safely archive child address
+      const isConstraintError =
+        lower.includes('foreign key') ||
+        lower.includes('foreignkeyviolation') ||
+        lower.includes('still referenced') ||
+        lower.includes('cannot delete') ||
+        lower.includes('cannot be deleted') ||
+        lower.includes('validationerror') ||
+        lower.includes('usererror') ||
+        lower.includes('sale.order') ||
+        lower.includes('stock.picking') ||
+        lower.includes('account.move');
+
+      if (isConstraintError) {
+        const readRes = await callOdooRpc('res.partner', 'read', [[idNum]], {
+          fields: ['id', 'parent_id', 'type'],
+        });
+        const record = Array.isArray(readRes?.result) ? readRes.result[0] : null;
+        if (!record) {
+          return true;
+        }
+        // Only archive child delivery records — never archive the user's primary account partner
+        if (record.parent_id && (!parentNum || Number(record.id) !== parentNum)) {
+          await callOdooRpc('res.partner', 'write', [[idNum], { active: false }]);
+          return true;
+        }
+        throw new Error(
+          'Your primary account contact address cannot be deleted because it is linked to your profile.',
+        );
+      }
+
       throw rpcErr;
     }
   }
 
   /**
-   * Deletes a customer address.
-   * Postman: "DELETE Customer Address" (Customer item 6)
+   * Sets/writes the customer's default delivery address on the parent `res.partner`
+   * using Odoo One2many `child_ids` command tuples (`execute_kw` `res.partner.write`):
+   * - `[0, 0, values]`: Create a new child delivery address when `existingAddressId` is omitted.
+   * - `[1, ID, values]`: Update an existing child delivery address under `partnerId`.
+   * - `[2, ID, 0]` / `[3, ID, 0]`: Handled by delete/detach operations.
+   *
+   * Zero hardcoded IDs or default city/street/zip values are injected.
    */
-  static async deleteCustomerAddress(addressId: number | string): Promise<any> {
-    return callOdooRpc('res.partner', 'unlink', [[Number(addressId)]]);
+  static async setDefaultAddress(
+    partnerId: number | string | null | undefined,
+      addressPayload: CustomerAddressPayload,
+        existingAddressId ?: number | string | null,
+  ): Promise < any > {
+      const pid = Number(partnerId);
+      if(!Number.isInteger(pid) || pid <= 0) {
+      throw new Error('Valid customer partner ID is required to set default address');
+    }
+
+    const existingId =
+      existingAddressId !== undefined && existingAddressId !== null && existingAddressId !== ''
+        ? Number(existingAddressId)
+        : NaN;
+
+    // If the address being marked default is the primary partner record itself,
+    // update its contact fields directly rather than nesting self inside child_ids.
+    if (Number.isInteger(existingId) && existingId === pid) {
+      const contactValues = CustomerService.buildPartnerAddressValues(addressPayload, {
+        omitType: true,
+      });
+      if (Object.keys(contactValues).length === 0) {
+        return true;
+      }
+      return CustomerService.executeWithGeoFieldFallback(contactValues, vals =>
+        callOdooRpc('res.partner', 'write', [[pid], vals]),
+      );
+    }
+
+    const childValues = CustomerService.buildPartnerAddressValues(addressPayload, {
+      defaultType: 'delivery',
+    });
+
+    const commandTuple: [number, number, Record<string, any>] =
+      Number.isInteger(existingId) && existingId > 0
+        ? [1, existingId, childValues]
+        : [0, 0, childValues];
+
+    return CustomerService.executeWithGeoFieldFallback(childValues, vals =>
+      callOdooRpc('res.partner', 'write', [
+        [pid],
+        {
+          child_ids: [[commandTuple[0], commandTuple[1], vals]],
+        },
+      ]),
+    );
   }
 
   /**
-   * Default address is persisted via the complete child delivery address create/update
-   * endpoints (`res.partner` `type: 'delivery'`). Spawning an extra `[0, 0, {...}]` child
-   * row created duplicate partial records missing street2/state/lat/lon, so this method
-   * only keeps existing signature compatibility without creating duplicates.
+   * Detaches a child address from its parent partner (`[3, ID, 0]`) without deleting it.
    */
-  static async setDefaultAddress(
-    _partnerId: number | string | null | undefined,
-    _addressPayload: CustomerAddressPayload,
-  ): Promise<void> {
-    return;
+  static async detachChildAddress(
+    partnerId: number | string | null | undefined,
+    childAddressId: number | string,
+  ): Promise<any> {
+    const pid = Number(partnerId);
+    const childId = Number(childAddressId);
+    if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(childId) || childId <= 0) {
+      throw new Error('Valid parent partner ID and child address ID are required');
+    }
+    if (pid === childId) {
+      throw new Error('Cannot detach primary partner record from itself');
+    }
+
+    return callOdooRpc('res.partner', 'write', [
+      [pid],
+      {
+        child_ids: [[3, childId, 0]],
+      },
+    ]);
   }
 
   /**

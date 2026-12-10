@@ -1,5 +1,4 @@
 // src/modules/profile/utils/addressMapper.ts
-import { API_SETTINGS } from '../../../app/config';
 import { AddressType, SavedAddress } from '../types/address';
 import { CustomerAddressPayload } from '../services/customerService';
 
@@ -71,9 +70,12 @@ export const mapOdooPartnerToSavedAddress = (
   let stateId: number | undefined;
   if (Array.isArray(rawPartner.state_id) && rawPartner.state_id.length > 0) {
     stateId = Number(rawPartner.state_id[0]) || undefined;
-    state = String(rawPartner.state_id[1] || '');
+    state = String(rawPartner.state_id[1] || rawPartner.state_name || '');
   } else if (typeof rawPartner.state_id === 'number') {
     stateId = rawPartner.state_id;
+    state = String(rawPartner.state_name || rawPartner.state || '');
+  } else if (typeof rawPartner.state_name === 'string') {
+    state = rawPartner.state_name;
   } else if (typeof rawPartner.state === 'string') {
     state = rawPartner.state;
   }
@@ -82,9 +84,12 @@ export const mapOdooPartnerToSavedAddress = (
   let countryId: number | undefined;
   if (Array.isArray(rawPartner.country_id) && rawPartner.country_id.length > 0) {
     countryId = Number(rawPartner.country_id[0]) || undefined;
-    country = String(rawPartner.country_id[1] || '');
+    country = String(rawPartner.country_id[1] || rawPartner.country_name || '');
   } else if (typeof rawPartner.country_id === 'number') {
     countryId = rawPartner.country_id;
+    country = String(rawPartner.country_name || rawPartner.country || '');
+  } else if (typeof rawPartner.country_name === 'string') {
+    country = rawPartner.country_name;
   } else if (typeof rawPartner.country === 'string') {
     country = rawPartner.country;
   }
@@ -124,7 +129,7 @@ export const mapOdooPartnerToSavedAddress = (
     country,
     countryId,
     type,
-    isDefault: Boolean(isDefault || rawPartner.is_default),
+    isDefault: Boolean(isDefault || rawPartner.is_default || rawPartner.is_current_selected),
     isVerified,
     latitude,
     longitude,
@@ -141,26 +146,25 @@ export const mapSavedAddressToOdooPayload = (
   const lat = toValidGeoFloat(addr.latitude);
   const lon = toValidGeoFloat(addr.longitude);
 
+  const name = (addr.name || '').trim();
+  const street = (addr.flatNo || addr.streetArea || '').trim();
   const area = (addr.streetArea || '').trim();
   const landmark = (addr.landmark || '').trim();
   const combinedStreet2 = area && landmark ? `${area}, Landmark: ${landmark}` : area || landmark || undefined;
+  const city = (addr.city || '').trim();
+  const zip = (addr.pincode || '').trim();
 
   return {
-    name: addr.name || 'Delivery Address',
-    phone: addr.phone,
-    mobile: addr.phone,
-    street: (addr.flatNo || addr.streetArea || '').trim(),
-    street2: combinedStreet2,
-    city: (addr.city || API_SETTINGS.defaultCity).trim(),
-    zip: (addr.pincode || API_SETTINGS.defaultPostalCode).trim(),
+    ...(name ? { name } : {}),
+    ...(addr.phone ? { phone: addr.phone, mobile: addr.phone } : {}),
+    ...(street ? { street } : {}),
+    ...(combinedStreet2 !== undefined ? { street2: combinedStreet2 } : {}),
+    ...(city ? { city } : {}),
+    ...(zip ? { zip } : {}),
     type: 'delivery',
-    latitude: lat,
-    longitude: lon,
-    partner_latitude: lat,
-    partner_longitude: lon,
-    stateId: addr.stateId,
-    state_id: addr.stateId,
-    countryId: addr.countryId,
-    country_id: addr.countryId,
+    ...(lat !== undefined ? { latitude: lat, partner_latitude: lat } : {}),
+    ...(lon !== undefined ? { longitude: lon, partner_longitude: lon } : {}),
+    ...(addr.stateId !== undefined ? { stateId: addr.stateId, state_id: addr.stateId } : {}),
+    ...(addr.countryId !== undefined ? { countryId: addr.countryId, country_id: addr.countryId } : {}),
   };
 };

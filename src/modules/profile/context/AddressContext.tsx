@@ -1,5 +1,5 @@
 // src/modules/profile/context/AddressContext.tsx
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { storage } from '../../../storage/AsyncStorage';
 import { useAuth } from '../../auth';
 import { CustomerService } from '../services/customerService';
@@ -11,6 +11,7 @@ import {
 } from '../utils/addressMapper';
 
 const ADDRESS_STORAGE_KEY = '@lb_fresh_saved_addresses';
+const DEFAULT_ADDRESS_ID_KEY = '@lb_fresh_default_address_id';
 
 interface AddressContextType {
   addresses: SavedAddress[];
@@ -19,7 +20,7 @@ interface AddressContextType {
   addAddress: (addr: Omit<SavedAddress, 'id'>) => Promise<SavedAddress>;
   updateAddress: (id: string, addr: Partial<SavedAddress>) => Promise<void>;
   deleteAddress: (id: string) => Promise<void>;
-  setDefaultAddress: (id: string) => Promise<void>;
+  setDefaultAddress: (id: string, addressOverride?: SavedAddress) => Promise<void>;
   selectAddress: (id: string) => void;
   selectAndVerifyAddress: (addressId: string, orderId?: number | string | null) => Promise<any>;
   refreshAddresses: (orderId?: number | string | null) => Promise<void>;
@@ -32,12 +33,15 @@ export const AddressProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const partnerId = user?.partnerId || (user as any)?.id;
 
   const [addresses, setAddresses] = useState<SavedAddress[]>([]);
+  const addressesRef = useRef<SavedAddress[]>([]);
+  addressesRef.current = addresses;
   const [selectedAddressId, setSelectedAddressId] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
 
   const fetchAddresses = useCallback(async (orderId?: number | string | null) => {
     if (!isAuthenticated || !partnerId) {
       setAddresses([]);
+      addressesRef.current = [];
       setSelectedAddressId('');
       return;
     }
@@ -52,11 +56,28 @@ export const AddressProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const validAddresses = rawAddresses.filter(isRealDeliveryAddress);
 
       if (validAddresses.length > 0) {
-        const mapped = validAddresses.map((p: any, idx: number) =>
-          mapOdooPartnerToSavedAddress(p, idx === 0),
+        const storedDefaultId = await storage.getString(`${DEFAULT_ADDRESS_ID_KEY}_${partnerId}`);
+        const initialMapped = validAddresses.map((p: any) =>
+          mapOdooPartnerToSavedAddress(p, false),
         );
+
+        const preferredDefault =
+          (storedDefaultId && initialMapped.find((a: SavedAddress) => String(a.id) === String(storedDefaultId))) ||
+          initialMapped.find((a: SavedAddress) => a.isDefault) ||
+          initialMapped.find((_: SavedAddress, i: number) => validAddresses[i]?.type === 'delivery') ||
+          initialMapped[0];
+
+        const resolvedDefaultId = preferredDefault ? String(preferredDefault.id) : '';
+        const mapped = initialMapped.map((a: SavedAddress) => ({
+          ...a,
+          isDefault: Boolean(resolvedDefaultId && String(a.id) === resolvedDefaultId),
+        }));
+
+        addressesRef.current = mapped;
         setAddresses(mapped);
-        storage.setJson(ADDRESS_STORAGE_KEY, mapped);
+        if (partnerId) {
+          storage.setJson(`${ADDRESS_STORAGE_KEY}_${partnerId}`, mapped);
+        }
 
         // Keep currently selected address if it still exists, else fallback to default or first
         setSelectedAddressId(prevId => {
@@ -67,8 +88,12 @@ export const AddressProvider: React.FC<{ children: React.ReactNode }> = ({ child
           return defaultAddr ? defaultAddr.id : '';
         });
       } else {
+        addressesRef.current = [];
         setAddresses([]);
         setSelectedAddressId('');
+        if (partnerId) {
+          storage.setJson(`${ADDRESS_STORAGE_KEY}_${partnerId}`, []);
+        }
       }
     } catch (err) {
       console.warn('Could not fetch Odoo customer addresses:', err);
@@ -124,7 +149,7 @@ export const AddressProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const addAddress = async (newAddr: Omit<SavedAddress, 'id'>): Promise<SavedAddress> => {
     // Restrict to maximum 5 addresses
-    if (addresses.length >= 5) {
+    if (addressesRef.current.length >= 5) {
       throw new Error('Maximum limit of 5 addresses reached. Please delete an address to add a new one.');
     }
 
@@ -137,14 +162,18 @@ export const AddressProvider: React.FC<{ children: React.ReactNode }> = ({ child
       id: newId,
     };
 
-    setAddresses(prev => {
-      if (newAddr.isDefault) {
-        return [addressWithId, ...prev.map(a => ({ ...a, isDefault: false }))];
-      }
-      return [addressWithId, ...prev];
-    });
+    const nextList = newAddr.isDefault
+      ? [addressWithId, ...addressesRef.current.map(a => ({ ...a, isDefault: false }))]
+      : [addressWithId, ...addressesRef.current];
 
-    if (newAddr.isDefault || addresses.length === 0) {
+    addressesRef.current = nextList;
+    setAddresses(nextList);
+
+    if (newAddr.isDefault && partnerId) {
+      storage.set(`${DEFAULT_ADDRESS_ID_KEY}_${partnerId}`, newId);
+    }
+
+    if (newAddr.isDefault || nextList.length === 1) {
       setSelectedAddressId(newId);
     }
 
@@ -157,43 +186,64 @@ export const AddressProvider: React.FC<{ children: React.ReactNode }> = ({ child
       await CustomerService.updateCustomerAddress(id, odooPayload);
     }
 
-    setAddresses(prev =>
-      prev.map(item => {
-        if (item.id === id) {
-          return { ...item, ...updatedFields };
-        }
-        if (updatedFields.isDefault) {
-          return { ...item, isDefault: false };
-        }
-        return item;
-      }),
-    );
+    const nextList = addressesRef.current.map(item => {
+      if (String(item.id) === String(id)) {
+        return { ...item, ...updatedFields };
+      }
+      if (updatedFields.isDefault) {
+        return { ...item, isDefault: false };
+      }
+      return item;
+    });
+
+    addressesRef.current = nextList;
+    setAddresses(nextList);
+
+    if (updatedFields.isDefault && partnerId) {
+      storage.set(`${DEFAULT_ADDRESS_ID_KEY}_${partnerId}`, String(id));
+    }
   };
 
   const deleteAddress = async (id: string) => {
-    try {
-      await CustomerService.deleteCustomerAddress(id);
-    } catch (err) {
-      console.warn('Odoo deleteCustomerAddress error, deleting locally:', err);
+    await CustomerService.deleteCustomerAddress(id, partnerId);
+
+    const nextRemaining = addressesRef.current.filter(item => String(item.id) !== String(id));
+    addressesRef.current = nextRemaining;
+    setAddresses(nextRemaining);
+
+    if (isAuthenticated && partnerId) {
+      storage.setJson(`${ADDRESS_STORAGE_KEY}_${partnerId}`, nextRemaining);
     }
 
-    setAddresses(prev => {
-      const remaining = prev.filter(item => item.id !== id);
-      if (selectedAddressId === id && remaining.length > 0) {
-        setSelectedAddressId(remaining[0].id);
-      }
-      return remaining;
-    });
+    if (String(selectedAddressId) === String(id)) {
+      const nextFallback = nextRemaining.find(a => a.isDefault) || nextRemaining[0];
+      setSelectedAddressId(nextFallback ? nextFallback.id : '');
+    }
   };
 
-  const setDefaultAddress = async (id: string) => {
-    setAddresses(prev =>
-      prev.map(item => ({
-        ...item,
-        isDefault: item.id === id,
-      })),
-    );
-    setSelectedAddressId(id);
+  const setDefaultAddress = async (id: string, addressOverride?: SavedAddress) => {
+    const targetAddr =
+      addressOverride || addressesRef.current.find(item => String(item.id) === String(id));
+
+    if (partnerId && targetAddr) {
+      const odooPayload = mapSavedAddressToOdooPayload({ ...targetAddr, isDefault: true });
+      await CustomerService.setDefaultAddress(partnerId, odooPayload, id);
+    }
+
+    if (partnerId) {
+      await storage.set(`${DEFAULT_ADDRESS_ID_KEY}_${partnerId}`, String(id));
+    }
+
+    const nextList = addressesRef.current.map(item => ({
+      ...item,
+      isDefault: String(item.id) === String(id),
+    }));
+    addressesRef.current = nextList;
+    setAddresses(nextList);
+    if (isAuthenticated && partnerId) {
+      storage.setJson(`${ADDRESS_STORAGE_KEY}_${partnerId}`, nextList);
+    }
+    setSelectedAddressId(String(id));
   };
 
   const selectAddress = (id: string) => {
