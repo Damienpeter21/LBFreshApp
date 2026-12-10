@@ -1,10 +1,4 @@
-import { API_SETTINGS } from './apiSettings';
-
-export interface RazorpayConfig {
-  /** Razorpay Key ID (rzp_test_... or rzp_live_...) */
-  keyId: string;
-  /** Razorpay Secret Key */
-  keySecret: string;
+export interface RazorpayDisplayConfig {
   /** Merchant display name on checkout bottom sheet */
   merchantName: string;
   /** Checkout description */
@@ -15,9 +9,7 @@ export interface RazorpayConfig {
   themeColor: string;
 }
 
-export const RAZORPAY_SETTINGS: RazorpayConfig = {
-  keyId: API_SETTINGS.razorPay.key,
-  keySecret: API_SETTINGS.razorPay.secret,
+export const RAZORPAY_SETTINGS: RazorpayDisplayConfig = {
   merchantName: 'LB Fresh Basket',
   description: '15-Min Fast Grocery & Essentials Delivery',
   currency: 'INR',

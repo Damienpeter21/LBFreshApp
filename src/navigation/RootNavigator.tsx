@@ -202,9 +202,8 @@ export const RootNavigator: React.FC = () => {
                 props.navigation.navigate('AddressList')
               }
               onNavigateToWishlist={() => props.navigation.navigate('Wishlist')}
-              onNavigateToEditProfile={() =>
-                props.navigation.navigate('EditProfile')
-              }
+              // Profile editing disabled for now
+              onNavigateToEditProfile={undefined}
               onNavigateToNotifications={() =>
                 props.navigation.navigate('Notifications')
               }

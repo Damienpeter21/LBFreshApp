@@ -1,6 +1,17 @@
 // src/modules/products/services/paymentService.ts
 import axios from 'axios';
-import { API_SETTINGS, callOdooCustomApi, callOdooRpc, RAZORPAY_SETTINGS } from '../../../app/config';
+import { callOdooCustomApi, callOdooRpc, RAZORPAY_SETTINGS } from '../../../app/config';
+
+export interface LiveRazorpayConfig {
+  providerId?: number;
+  state?: string;
+  keyId: string;
+  keySecret: string;
+}
+
+const RAZORPAY_CONFIG_CACHE_TTL_MS = 5 * 60 * 1000;
+let cachedRazorpayConfig: { config: LiveRazorpayConfig; fetchedAt: number } | null = null;
+let inFlightRazorpayConfig: Promise<LiveRazorpayConfig> | null = null;
 
 // Defensively resolve RazorpayCheckout to prevent crash if native bridge is not yet linked
 let RazorpayCheckout: any = null;
@@ -84,6 +95,86 @@ export interface RefundPaymentPayload {
 }
 
 export class PaymentService {
+  // ── 0. Fetch Live Razorpay Config (/api/v1/sale/razorpay_config) ────────
+  /**
+   * Clears in-memory cached Razorpay credentials (forces fresh fetch on next checkout).
+   */
+  static clearRazorpayConfigCache(): void {
+    cachedRazorpayConfig = null;
+  }
+
+  /**
+   * Fetches active Razorpay Key ID, Secret, provider_id, and mode dynamically from Odoo:
+   * POST /api/v1/sale/razorpay_config
+   * Uses an in-flight promise deduplicator + short-lived session cache so concurrent
+   * calls never duplicate requests and keys are never hardcoded in app config.
+   */
+  static async fetchRazorpayConfig(forceRefresh = false): Promise<LiveRazorpayConfig> {
+    const now = Date.now();
+    if (
+      !forceRefresh &&
+      cachedRazorpayConfig &&
+      cachedRazorpayConfig.config.keyId &&
+      now - cachedRazorpayConfig.fetchedAt < RAZORPAY_CONFIG_CACHE_TTL_MS
+    ) {
+      return cachedRazorpayConfig.config;
+    }
+
+    if (!forceRefresh && inFlightRazorpayConfig) {
+      return inFlightRazorpayConfig;
+    }
+
+    let fetchTask: Promise<LiveRazorpayConfig> | null = null;
+    fetchTask = (async (): Promise<LiveRazorpayConfig> => {
+      try {
+        const response = await callOdooCustomApi('/api/v1/sale/razorpay_config');
+        const result = (response as any)?.result;
+        if (result?.status === 'error') {
+          throw new Error(
+            result?.message || 'Online payment configuration is currently unavailable.',
+          );
+        }
+
+        const data = result?.data || result || {};
+        const keyId = String(data.key_id || data.key || '').trim();
+        const keySecret = String(
+          data.razorpay_key_secret || data.key_secret || data.secret || '',
+        ).trim();
+        const rawProviderId = Number(data.provider_id);
+        const providerId =
+          Number.isInteger(rawProviderId) && rawProviderId > 0 ? rawProviderId : undefined;
+        const state = data.state ? String(data.state).trim() : undefined;
+
+        if (!keyId) {
+          throw new Error(
+            'Online payment gateway key is missing from server configuration. Please try again or use Cash on Delivery.',
+          );
+        }
+
+        const liveConfig: LiveRazorpayConfig = {
+          providerId,
+          state,
+          keyId,
+          keySecret,
+        };
+
+        cachedRazorpayConfig = {
+          config: liveConfig,
+          fetchedAt: Date.now(),
+        };
+
+        return liveConfig;
+      } finally {
+        if (inFlightRazorpayConfig === fetchTask) {
+          inFlightRazorpayConfig = null;
+        }
+      }
+    })();
+
+    inFlightRazorpayConfig = fetchTask;
+    return fetchTask;
+  }
+
   // ── 1. Create Payment (Odoo account.payment create) ──────────────────────
   /**
    * Creates an account payment in Odoo.
@@ -352,8 +443,17 @@ export class PaymentService {
     secret?: string;
     notes?: Record<string, string>;
   }): Promise<string | null> {
-    const key = params.key || API_SETTINGS.razorPay?.key || RAZORPAY_SETTINGS.keyId;
-    const secret = params.secret || API_SETTINGS.razorPay?.secret || RAZORPAY_SETTINGS.keySecret;
+    let key = params.key;
+    let secret = params.secret;
+    if (!key || !secret) {
+      try {
+        const liveCfg = await PaymentService.fetchRazorpayConfig();
+        key = key || liveCfg.keyId;
+        secret = secret || liveCfg.keySecret;
+      } catch {
+        return null;
+      }
+    }
 
     if (!key || !secret) {
       return null;
@@ -400,8 +500,17 @@ export class PaymentService {
     key?: string,
     secret?: string,
   ): Promise<{ success: boolean; status?: string; error?: string; payment?: any }> {
-    const k = key || API_SETTINGS.razorPay?.key || RAZORPAY_SETTINGS.keyId;
-    const s = secret || API_SETTINGS.razorPay?.secret || RAZORPAY_SETTINGS.keySecret;
+    let k = key;
+    let s = secret;
+    if (!k || !s) {
+      try {
+        const liveCfg = await PaymentService.fetchRazorpayConfig();
+        k = k || liveCfg.keyId;
+        s = s || liveCfg.keySecret;
+      } catch (cfgErr: any) {
+        console.warn('Could not load Razorpay config during verification:', cfgErr?.message || cfgErr);
+      }
+    }
 
     if (!k || !s) {
       // If server secrets not available, accept valid non-empty payment ID format
@@ -447,15 +556,27 @@ export class PaymentService {
 
   /**
    * Opens Razorpay Mobile Checkout bottomsheet SDK.
-   * Uses Razorpay Key ID and Secret configured in API_SETTINGS.razorPay.
+   * Dynamically fetches live Razorpay Key ID and Secret from `/api/v1/sale/razorpay_config`
+   * when not explicitly provided.
    * Postman: "Razor pay" (Payment item 8)
    */
   static async openRazorpayCheckout(
     options: RazorpayCheckoutOptions,
   ): Promise<RazorpayPaymentSuccessResult> {
     const amountInPaise = Math.round(Number(options.amount) * 100);
-    const key = options.key || API_SETTINGS.razorPay?.key || RAZORPAY_SETTINGS.keyId;
-    const secret = options.secret || API_SETTINGS.razorPay?.secret || RAZORPAY_SETTINGS.keySecret;
+    let key = options.key;
+    let secret = options.secret;
+    if (!key || !secret) {
+      const liveCfg = await PaymentService.fetchRazorpayConfig();
+      key = key || liveCfg.keyId;
+      secret = secret || liveCfg.keySecret;
+    }
+
+    if (!key) {
+      throw new Error(
+        'Payment gateway configuration could not be loaded. Please try again or use Cash on Delivery.',
+      );
+    }
 
     // 1. Defensively attempt to generate an official Razorpay server order
     let razorpayOrderId: string | null = null;

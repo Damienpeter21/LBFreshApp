@@ -18,10 +18,6 @@ export interface ApiSettings {
     key: string;
     secret: string;
   };
-  razorPay: {
-    key: string;
-    secret: string;
-  };
   defaultCoordinates: {
     latitude: number;
     longitude: number;
@@ -42,10 +38,6 @@ export const API_SETTINGS: ApiSettings = {
   googleMap: {
     key: 'AIzaSyDfNOU_zv2QAESamCNM8UM8M1FyAXXORZc',
     secret: '5O0USbwRw8L4mQJhLzi7Wh-Qmv4=',
-  },
-  razorPay: {
-    key: 'rzp_test_TdOidiEvuXTPfe',
-    secret: '2GB25f8Hi71gF7yYJGWuV25z',
   },
   defaultCoordinates: {
     latitude: 13.0827,

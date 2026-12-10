@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -10,14 +10,13 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { AppHeader, useStatusModal } from '../../../components';
-import { API_SETTINGS } from '../../../app/config';
 import { storage } from '../../../storage/AsyncStorage';
 import { useTheme } from '../../../theme';
 import { useAuth } from '../../auth';
 import { useAddress, CustomerService } from '../../profile';
 import { useCart } from '../context/CartContext';
 import { CartService } from '../services/cartService';
-import { PaymentService } from '../services/paymentService';
+import { LiveRazorpayConfig, PaymentService } from '../services/paymentService';
 import { Order } from '../../orders/types';
 
 export type PaymentMethodType = 'upi' | 'card' | 'netbanking' | 'cod';
@@ -98,6 +97,13 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
     ];
 
   const isSubmittingRef = useRef<boolean>(false);
+
+  // Pre-warm live Razorpay gateway configuration from Odoo API on mount
+  useEffect(() => {
+    PaymentService.fetchRazorpayConfig().catch(() => {
+      // Handled gracefully with user feedback if user initiates online payment
+    });
+  }, []);
 
   const handlePayAndConfirmOrder = async () => {
     // Concurrency guard against rapid double-taps
@@ -302,13 +308,33 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
         console.warn('Backend validateMinimumOrder note:', valErr);
       }
 
-      // 2. Razorpay & Online Payment Integration (Bypassed completely for COD)r COD)
+      // 2. Razorpay & Online Payment Integration (Bypassed completely for COD)
       let razorpayPaymentId: string | null = null;
       let razorpayOrderId: string | null = null;
       let razorpaySignature: string | null = null;
+      let activeProviderId: number | undefined;
       if (selectedMethod !== 'cod') {
+        let rzpConfig: LiveRazorpayConfig;
         try {
-          // Open Razorpay Checkout for UPI / Card / Netbanking (Postman: "Razor pay")
+          rzpConfig = await PaymentService.fetchRazorpayConfig();
+          activeProviderId = rzpConfig.providerId;
+        } catch (cfgErr: any) {
+          setProcessing(false);
+          showStatusModal({
+            type: 'error',
+            title: 'Payment Gateway Unavailable',
+            message:
+              cfgErr?.message ||
+              'Unable to load payment gateway configuration from server. Please check your internet connection or choose Cash on Delivery (COD).',
+            confirmText: 'Retry Payment',
+            cancelText: 'Cancel',
+            onConfirm: () => handlePayAndConfirmOrder(),
+          });
+          return;
+        }
+
+        try {
+          // Open Razorpay Checkout for UPI / Card / Netbanking using live API config
           const razorpayRes = await PaymentService.openRazorpayCheckout({
             amount: totalAmount,
             orderId,
@@ -317,8 +343,8 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
             contact: user?.phone || selectedAddress?.phone || '',
             description: `Order #${orderId} - Groceries & Essentials`,
             method: selectedMethod,
-            key: API_SETTINGS.razorPay.key,
-            secret: API_SETTINGS.razorPay.secret,
+            key: rzpConfig.keyId,
+            secret: rzpConfig.keySecret,
           });
 
           if (razorpayRes?.razorpay_payment_id) {
@@ -330,8 +356,8 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
             // Deep payment verification: Query Razorpay server to confirm payment is captured/authorized
             const verification = await PaymentService.verifyRazorpayPayment(
               razorpayPaymentId,
-              API_SETTINGS.razorPay.key,
-              API_SETTINGS.razorPay.secret,
+              rzpConfig.keyId,
+              rzpConfig.keySecret,
             );
 
             if (!verification.success) {
@@ -517,6 +543,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
               orderId,
               partnerId,
               amount: totalAmount,
+              providerId: activeProviderId,
               providerReference: razorpayPaymentId,
               reference: `SO-${orderId}-UPI-${razorpayPaymentId}`,
             });
