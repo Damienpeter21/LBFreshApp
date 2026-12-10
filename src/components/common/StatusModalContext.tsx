@@ -90,9 +90,11 @@ export const AppAlert = {
 export const AlertDialogProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [visible, setVisible] = useState<boolean>(false);
   const [modalOptions, setModalOptions] = useState<AlertDialogOptions | null>(null);
+  const [dialogKey, setDialogKey] = useState<number>(0);
 
   const showAlertDialog = useCallback((options: AlertDialogOptions) => {
     setModalOptions(options);
+    setDialogKey(k => k + 1);
     setVisible(true);
   }, []);
 
@@ -123,6 +125,7 @@ export const AlertDialogProvider: React.FC<{ children: React.ReactNode }> = ({ c
         visible={visible}
         options={modalOptions}
         onClose={hideAlertDialog}
+        dialogKey={dialogKey}
       />
     </AlertDialogContext.Provider>
   );

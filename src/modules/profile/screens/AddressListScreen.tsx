@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -28,7 +30,7 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
   onSelectAndReturn,
 }) => {
   const insets = useSafeAreaInsets();
-  const { colors, borderRadius } = useTheme();
+  const { colors, borderRadius, isDark } = useTheme();
   const {
     addresses,
     selectedAddress,
@@ -132,137 +134,208 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
 
   const renderAddressCard = ({ item }: { item: SavedAddress }) => {
     const isSelected = selectedAddress?.id === item.id;
+    const isDeleting = deletingId === item.id;
+
+    const categoryMeta =
+      item.type === 'WORK'
+        ? {
+            icon: 'briefcase-outline' as const,
+            tint: isDark ? '#60A5FA' : '#2563EB',
+            bg: isDark ? 'rgba(59, 130, 246, 0.16)' : '#EFF6FF',
+          }
+        : item.type === 'OTHER'
+        ? {
+            icon: 'location-outline' as const,
+            tint: isDark ? '#FBBF24' : '#D97706',
+            bg: isDark ? 'rgba(245, 158, 11, 0.16)' : '#FFFBEB',
+          }
+        : {
+            icon: 'home-outline' as const,
+            tint: colors.primary,
+            bg: isDark ? `${colors.primary}22` : `${colors.primary}12`,
+          };
+
+    const editBtnBg = isDark ? `${colors.primary}20` : '#F0FDF4';
+    const editBtnBorder = isDark ? `${colors.primary}38` : '#BBF7D0';
+    const deleteColor = isDark ? '#F87171' : '#DC2626';
+    const deleteBtnBg = isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2';
+    const deleteBtnBorder = isDark ? 'rgba(239, 68, 68, 0.32)' : '#FECACA';
+    const addressBoxBg = isDark ? colors.surfaceVariant : '#F8FAFC';
+
+    const streetLine = [item.flatNo, item.streetArea].filter(Boolean).join(', ');
+    const regionLine = [item.city, item.state].filter(Boolean).join(', ');
+    const formattedRegion = item.pincode
+      ? `${regionLine}${regionLine ? ' - ' : ''}${item.pincode}`
+      : regionLine;
 
     return (
-      <View
+      <TouchableOpacity
+        activeOpacity={0.86}
+        onPress={() => handleSelectAddress(item)}
         style={[
           styles.addressCard,
           isSelected ? styles.addressCardSelected : styles.addressCardUnselected,
           {
-            backgroundColor: colors.card,
+            backgroundColor: colors.surface,
             borderColor: isSelected ? colors.primary : colors.border,
-            borderRadius: borderRadius.xl,
+            borderRadius: borderRadius.xl || 18,
           },
         ]}
       >
-        {/* Header Row: Name, Phone & Type Pill */}
+        {/* Card Header: Category Icon Tile + Personal Name/Phone + Type/Default Chips */}
         <View style={styles.cardHeaderRow}>
-          <View style={styles.namePhoneRow}>
-            <Text style={[styles.receiverName, { color: colors.textPrimary }]}>
-              {item.name}
-            </Text>
-            <Text style={[styles.receiverPhone, { color: colors.textSecondary }]}>
-              {item.phone}
-            </Text>
-          </View>
-
-          <View style={styles.badgeRow}>
-            <View
-              style={[
-                styles.typePill,
-                {
-                  backgroundColor: colors.surfaceVariant,
-                  borderColor: colors.border,
-                },
-              ]}
-            >
-              <Ionicons
-                name={item.type === 'WORK' ? 'briefcase' : 'home'}
-                size={11}
-                color={colors.primary}
-                style={styles.smallIconGap}
-              />
-              <Text style={[styles.typePillText, { color: colors.primary }]}>
-                {item.type}
-              </Text>
+          <View style={styles.cardHeaderLeft}>
+            <View style={[styles.categoryIconTile, { backgroundColor: categoryMeta.bg }]}>
+              <Ionicons name={categoryMeta.icon} size={19} color={categoryMeta.tint} />
             </View>
 
-            {item.isDefault && (
-              <View style={[styles.defaultPill, { backgroundColor: colors.secondary }]}>
-                <Text style={[styles.defaultPillText, { color: colors.onSecondary }]}>
-                  DEFAULT
+            <View style={styles.namePhoneCol}>
+              <View style={styles.nameBadgeRow}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.receiverName, { color: colors.textPrimary }]}
+                >
+                  {item.name}
                 </Text>
+
+                <View style={[styles.typeChip, { backgroundColor: categoryMeta.bg }]}>
+                  <Text style={[styles.typeChipText, { color: categoryMeta.tint }]}>
+                    {item.type}
+                  </Text>
+                </View>
+
+                {item.isDefault ? (
+                  <View style={[styles.defaultPill, { backgroundColor: colors.secondary }]}>
+                    <Text style={[styles.defaultPillText, { color: colors.onSecondary }]}>
+                      DEFAULT
+                    </Text>
+                  </View>
+                ) : null}
               </View>
-            )}
+
+              {item.phone ? (
+                <View style={styles.phoneRow}>
+                  <Ionicons
+                    name="call-outline"
+                    size={12}
+                    color={colors.textTertiary}
+                    style={styles.smallIconGap}
+                  />
+                  <Text style={[styles.receiverPhone, { color: colors.textSecondary }]}>
+                    {item.phone}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
           </View>
         </View>
 
-        {/* Address Body */}
-        <Text style={[styles.addressText, { color: colors.textSecondary }]}>
-          {item.flatNo}, {item.streetArea}
-          {item.landmark ? `, Landmark: ${item.landmark}` : ''}
-          {`\n${item.city}, ${item.state} - ${item.pincode}`}
-        </Text>
-
-        {/* Flipkart-Style Action Bar */}
-        <View style={[styles.cardFooterRow, { borderTopColor: colors.divider }]}>
-          {/* Deliver Here Selection Action */}
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => handleSelectAddress(item)}
-            style={[
-              styles.deliverHereBtn,
-              {
-                backgroundColor: isSelected ? colors.primary : colors.surfaceVariant,
-                borderRadius: borderRadius.md,
-              },
-            ]}
-          >
-            <Ionicons
-              name={isSelected ? 'checkmark-circle' : 'radio-button-off'}
-              size={15}
-              color={isSelected ? colors.onPrimary : colors.textSecondary}
-              style={styles.mediumIconGap}
-            />
-            <Text
-              style={[
-                styles.deliverHereText,
-                { color: isSelected ? colors.onPrimary : colors.textPrimary },
-              ]}
-            >
-              {isSelected ? 'SELECTED FOR DELIVERY' : 'DELIVER HERE'}
+        {/* Personal Address Text Body */}
+        <View style={[styles.addressBodyBox, { backgroundColor: addressBoxBg }]}>
+          {streetLine ? (
+            <Text style={[styles.addressPrimaryLine, { color: colors.textPrimary }]}>
+              {streetLine}
+              {item.landmark ? `, Landmark: ${item.landmark}` : ''}
             </Text>
-          </TouchableOpacity>
+          ) : null}
+          {formattedRegion ? (
+            <Text style={[styles.addressSecondaryLine, { color: colors.textSecondary }]}>
+              {formattedRegion}
+            </Text>
+          ) : null}
+        </View>
 
-          {/* Edit & Delete Action Buttons */}
+        {/* Footer Actions: Sleek Edit & Delete Pill Buttons */}
+        <View style={[styles.cardFooterRow, { borderTopColor: colors.divider }]}>
+          <View style={styles.footerSpacer}>
+            {isSelected ? (
+              <View style={styles.activeDotRow}>
+                <View style={[styles.activeDot, { backgroundColor: colors.primary }]} />
+                <Text style={[styles.activeLabel, { color: colors.primary }]}>
+                  Selected
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
           <View style={styles.actionButtonsBox}>
             <TouchableOpacity
               onPress={() => onNavigateToEditAddress(item)}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`Edit ${item.name} address`}
               style={[
-                styles.iconActionBtn,
-                { backgroundColor: colors.surfaceVariant, borderColor: colors.border },
+                styles.modernActionBtn,
+                { backgroundColor: editBtnBg, borderColor: editBtnBorder },
               ]}
             >
-              <Ionicons name="pencil" size={14} color={colors.primary} />
+              <Ionicons
+                name="create-outline"
+                size={15}
+                color={colors.primary}
+                style={styles.actionBtnIcon}
+              />
+              <Text style={[styles.modernActionText, { color: colors.primary }]}>
+                Edit
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               onPress={() => handleDeletePrompt(item)}
-              disabled={deletingId === item.id}
-              activeOpacity={0.7}
+              disabled={isDeleting}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${item.name} address`}
               style={[
-                styles.iconActionBtn,
-                deletingId === item.id ? styles.opacityMuted : styles.opacityFull,
-                { backgroundColor: colors.surfaceVariant, borderColor: colors.border },
+                styles.modernActionBtn,
+                isDeleting ? styles.opacityMuted : styles.opacityFull,
+                { backgroundColor: deleteBtnBg, borderColor: deleteBtnBorder },
               ]}
             >
-              <Ionicons name="trash-outline" size={14} color={colors.error} />
+              {isDeleting ? (
+                <ActivityIndicator
+                  size="small"
+                  color={deleteColor}
+                  style={styles.actionBtnIcon}
+                />
+              ) : (
+                <Ionicons
+                  name="trash-outline"
+                  size={15}
+                  color={deleteColor}
+                  style={styles.actionBtnIcon}
+                />
+              )}
+              <Text style={[styles.modernActionText, { color: deleteColor }]}>
+                {isDeleting ? 'Deleting' : 'Delete'}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </TouchableOpacity>
     );
   };
 
   const isMaxLimitReached = addresses.length >= 5;
+  const addBarBg = isMaxLimitReached
+    ? colors.surfaceVariant
+    : isDark
+    ? `${colors.primary}18`
+    : '#F0FDF4';
+  const addBarBorder = isMaxLimitReached ? colors.border : `${colors.primary}45`;
+  const addChevronBg = isDark ? `${colors.primary}25` : '#DCFCE7';
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <AppHeader title="My Addresses" onBack={onBack} />
 
-      {/* Top "+ Add a new address" Banner (Flipkart Standard) */}
-      <View style={[styles.topAddContainer, { backgroundColor: colors.surface, borderBottomColor: colors.divider }]}>
+      {/* Top Add New Delivery Address Card (Single crisp icon, zero duplicate '+') */}
+      <View
+        style={[
+          styles.topAddContainer,
+          { backgroundColor: colors.surface, borderBottomColor: colors.divider },
+        ]}
+      >
         <TouchableOpacity
           activeOpacity={0.85}
           disabled={isMaxLimitReached}
@@ -271,38 +344,48 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
             styles.addNewAddressBar,
             isMaxLimitReached ? styles.opacityMuted : styles.opacityFull,
             {
-              backgroundColor: isMaxLimitReached ? colors.surfaceVariant : `${colors.primary}10`,
-              borderColor: isMaxLimitReached ? colors.border : colors.primary,
-              borderRadius: borderRadius.lg,
+              backgroundColor: addBarBg,
+              borderColor: addBarBorder,
+              borderRadius: borderRadius.xl || 16,
             },
           ]}
         >
           <View
             style={[
               styles.plusCircle,
-              { backgroundColor: isMaxLimitReached ? colors.textTertiary : colors.primary },
-            ]}
-          >
-            <Ionicons
-              name={isMaxLimitReached ? 'lock-closed' : 'add'}
-              size={16}
-              color={colors.onPrimary}
-            />
-          </View>
-          <Text
-            style={[
-              styles.addNewAddressText,
-              styles.flexOne,
               {
-                color: isMaxLimitReached ? colors.textSecondary : colors.primary,
+                backgroundColor: isMaxLimitReached ? colors.textTertiary : colors.primary,
               },
             ]}
           >
-            {isMaxLimitReached
-              ? 'Address limit reached (Maximum 5 saved)'
-              : '+ Add a new delivery address'}
-          </Text>
-          {!isMaxLimitReached && <Ionicons name="chevron-forward" size={16} color={colors.primary} />}
+            <Ionicons
+              name={isMaxLimitReached ? 'lock-closed-outline' : 'add'}
+              size={20}
+              color={colors.onPrimary}
+            />
+          </View>
+
+          <View style={styles.flexOne}>
+            <Text
+              style={[
+                styles.addNewAddressTitle,
+                { color: isMaxLimitReached ? colors.textSecondary : colors.primary },
+              ]}
+            >
+              {isMaxLimitReached ? 'Maximum Addresses Reached' : 'Add New Delivery Address'}
+            </Text>
+            <Text style={[styles.addNewAddressSubtitle, { color: colors.textSecondary }]}>
+              {isMaxLimitReached
+                ? 'Limit 5 of 5 saved • Delete an address to add another'
+                : `Save home, work or family addresses (${addresses.length}/5)`}
+            </Text>
+          </View>
+
+          {!isMaxLimitReached ? (
+            <View style={[styles.addChevronWrap, { backgroundColor: addChevronBg }]}>
+              <Ionicons name="chevron-forward" size={16} color={colors.primary} />
+            </View>
+          ) : null}
         </TouchableOpacity>
       </View>
 
@@ -338,7 +421,7 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
           badgeIcon="add"
           title="No Saved Addresses"
           description="You haven't added any delivery addresses yet. Add your home or work address for quick 1-tap checkout."
-          actionLabel="+ Add New Address"
+          actionLabel="Add New Address"
           onAction={onNavigateToAddAddress}
         />
       ) : (
@@ -347,6 +430,13 @@ export const AddressListScreen: React.FC<AddressListScreenProps> = ({
           keyExtractor={item => item.id}
           onRefresh={refreshAddresses}
           refreshing={loading}
+          ListHeaderComponent={
+            <View style={styles.listHeaderRow}>
+              <Text style={[styles.listHeaderTitle, { color: colors.textTertiary }]}>
+                SAVED ADDRESSES ({addresses.length}/5)
+              </Text>
+            </View>
+          }
           contentContainerStyle={[
             styles.listContent,
             { paddingBottom: Math.max(insets.bottom + 30, 40) },
@@ -373,116 +463,187 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 14,
     paddingVertical: 12,
-    borderWidth: 1.5,
+    borderWidth: 1,
+    gap: 12,
   },
   plusCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 10,
   },
-  addNewAddressText: {
-    flex: 1,
-    fontSize: 14,
+  addNewAddressTitle: {
+    fontSize: 14.5,
     fontWeight: '800',
-    letterSpacing: 0.2,
+    letterSpacing: -0.1,
+  },
+  addNewAddressSubtitle: {
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  addChevronWrap: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingTop: 14,
+    paddingTop: 10,
+  },
+  listHeaderRow: {
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+  listHeaderTitle: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    letterSpacing: 0.7,
   },
   addressCard: {
-    padding: 16,
+    padding: 15,
     marginBottom: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 10,
+      },
+      android: {
+        elevation: 2.5,
+      },
+    }),
   },
   cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    marginBottom: 8,
+    marginBottom: 10,
   },
-  namePhoneRow: {
-    flexDirection: 'column',
+  cardHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 12,
+  },
+  categoryIconTile: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  namePhoneCol: {
+    flex: 1,
+  },
+  nameBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
   },
   receiverName: {
-    fontSize: 15,
+    fontSize: 15.5,
     fontWeight: '800',
+    letterSpacing: -0.2,
+    flexShrink: 1,
+  },
+  phoneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 3,
   },
   receiverPhone: {
     fontSize: 12.5,
-    marginTop: 2,
     fontWeight: '600',
   },
-  badgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  typeChip: {
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 6,
   },
-  typePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-    borderWidth: 1,
-  },
-  typePillText: {
+  typeChipText: {
     fontSize: 10,
     fontWeight: '800',
+    letterSpacing: 0.3,
   },
   defaultPill: {
     paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 4,
+    paddingVertical: 2.5,
+    borderRadius: 6,
   },
   defaultPillText: {
     fontSize: 9.5,
     fontWeight: '900',
+    letterSpacing: 0.3,
   },
-  addressText: {
-    fontSize: 13,
+  addressBodyBox: {
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  addressPrimaryLine: {
+    fontSize: 13.5,
     lineHeight: 19,
-    marginVertical: 8,
+    fontWeight: '600',
+  },
+  addressSecondaryLine: {
+    fontSize: 12.5,
+    lineHeight: 18,
     fontWeight: '500',
+    marginTop: 2,
   },
   cardFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 12,
+    paddingTop: 11,
     borderTopWidth: 1,
-    marginTop: 4,
   },
-  deliverHereBtn: {
+  footerSpacer: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  activeDotRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    gap: 6,
   },
-  deliverHereText: {
+  activeDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  activeLabel: {
     fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    fontWeight: '700',
   },
   actionButtonsBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  iconActionBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    justifyContent: 'center',
+  modernActionBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    height: 36,
+    paddingHorizontal: 13,
+    borderRadius: 10,
     borderWidth: 1,
+  },
+  actionBtnIcon: {
+    marginRight: 5,
+  },
+  modernActionText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    letterSpacing: 0.1,
   },
   addressCardSelected: {
     borderWidth: 1.5,
@@ -491,10 +652,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   smallIconGap: {
-    marginRight: 3,
-  },
-  mediumIconGap: {
-    marginRight: 5,
+    marginRight: 4,
   },
   opacityMuted: {
     opacity: 0.65,

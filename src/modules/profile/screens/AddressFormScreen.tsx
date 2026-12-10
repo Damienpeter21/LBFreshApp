@@ -50,6 +50,16 @@ const buildLocationSignature = (
 ): string =>
   `${area.trim().toLowerCase()}|${cityVal.trim().toLowerCase()}|${stateVal.trim().toLowerCase()}|${pinVal.trim()}`;
 
+const buildFullAddressSignature = (
+  flatVal: string,
+  areaVal: string,
+  cityVal: string,
+  stateVal: string,
+  pinVal: string,
+  countryVal: string,
+): string =>
+  `${flatVal.trim().toLowerCase()}|${areaVal.trim().toLowerCase()}|${cityVal.trim().toLowerCase()}|${stateVal.trim().toLowerCase()}|${pinVal.trim()}|${countryVal.trim().toLowerCase()}`;
+
 export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   addressToEdit,
   onBack,
@@ -146,6 +156,19 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
           location.city || '',
           location.state || '',
           location.postalCode || '',
+        )
+      : '',
+  );
+
+  const resolvedManualSignatureRef = useRef<string>(
+    isEditing && isValidCoordPair(addressToEdit?.latitude, addressToEdit?.longitude)
+      ? buildFullAddressSignature(
+          addressToEdit?.flatNo || '',
+          addressToEdit?.streetArea || '',
+          addressToEdit?.city || '',
+          addressToEdit?.state || '',
+          addressToEdit?.pincode || '',
+          addressToEdit?.country || '',
         )
       : '',
   );
@@ -298,22 +321,32 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     }
   };
 
+  const clearAddressFieldErrors = (field?: string) => {
+    setErrors(prev => {
+      if (!prev.coordinates && (!field || !prev[field])) return prev;
+      const next = { ...prev };
+      if (field) delete next[field];
+      delete next.coordinates;
+      return next;
+    });
+  };
+
   const handleSelectState = (selected: OdooState) => {
     manualEditDirtyRef.current = true;
     forwardGeocodeSeqRef.current += 1;
+    setGeocodeFailed(false);
     setState(selected.name);
     setStateId(selected.id);
     setShowStatePicker(false);
     setStateSearch('');
-    if (errors.state) {
-      setErrors(prev => ({ ...prev, state: '' }));
-    }
+    clearAddressFieldErrors('state');
   };
 
   // Focus & Validation state
   const [focusedField, setFocusedField] = useState<string | null>(null);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [isLocating, setIsLocating] = useState<boolean>(false);
+  const [isResolvingCoords, setIsResolvingCoords] = useState<boolean>(false);
   const [gpsDetected, setGpsDetected] = useState<boolean>(
     Boolean(
       initialUseLiveLoc &&
@@ -474,6 +507,14 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
         resolvedState || state,
         resolvedPostalCode || pincode,
       );
+      resolvedManualSignatureRef.current = buildFullAddressSignature(
+        loc.houseNumber || flatNo,
+        resolvedStreet || streetArea,
+        resolvedCity || city,
+        resolvedState || state,
+        resolvedPostalCode || pincode,
+        loc.country || country,
+      );
       setGpsDetected(true);
     }
 
@@ -484,6 +525,9 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
       if (resolvedState) delete next.state;
       if (resolvedPostalCode) delete next.pincode;
       if (loc.houseNumber) delete next.flatNo;
+      if (loc.coordinates && isValidCoordPair(loc.coordinates.latitude, loc.coordinates.longitude)) {
+        delete next.coordinates;
+      }
       return next;
     });
   };
@@ -658,10 +702,166 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   };
 
   /**
-   * Resolves accurate latitude & longitude before persisting to API:
-   * - If live GPS (or existing edit) matches current street/city/state/pincode, keeps exact GPS coords.
-   * - If user entered or edited address fields manually, forward-geocodes the full address so API
-   *   never receives stale or mismatched coordinates.
+   * Forward-geocodes entered address fields into validated 7-decimal coordinates.
+   * Clears stale mismatch coordinates cleanly when an address cannot be resolved.
+   */
+  const geocodeEnteredAddress = async (fields: {
+    flat: string;
+    street: string;
+    cityVal: string;
+    stateVal: string;
+    pinVal: string;
+    countryVal: string;
+  }): Promise<{ latitude: number; longitude: number } | null> => {
+    const queries = Array.from(
+      new Set(
+        [
+          [
+            fields.flat.trim(),
+            fields.street.trim(),
+            fields.cityVal.trim(),
+            fields.stateVal.trim(),
+            fields.pinVal.trim(),
+            fields.countryVal.trim(),
+          ]
+            .filter(Boolean)
+            .join(', '),
+          [
+            fields.street.trim(),
+            fields.cityVal.trim(),
+            fields.stateVal.trim(),
+            fields.pinVal.trim(),
+            fields.countryVal.trim(),
+          ]
+            .filter(Boolean)
+            .join(', '),
+          [fields.cityVal.trim(), fields.stateVal.trim(), fields.pinVal.trim(), fields.countryVal.trim()]
+            .filter(Boolean)
+            .join(', '),
+        ].filter(Boolean),
+      ),
+    );
+
+    if (queries.length === 0) {
+      return null;
+    }
+
+    const seq = ++forwardGeocodeSeqRef.current;
+    const sig = buildFullAddressSignature(
+      fields.flat,
+      fields.street,
+      fields.cityVal,
+      fields.stateVal,
+      fields.pinVal,
+      fields.countryVal,
+    );
+
+    setIsResolvingCoords(true);
+    try {
+      for (const q of queries) {
+        const resolved = await forwardGeocodeAddress(q);
+        if (!isMountedRef.current || seq !== forwardGeocodeSeqRef.current) {
+          return null;
+        }
+        if (
+          resolved?.coordinates &&
+          isValidCoordPair(resolved.coordinates.latitude, resolved.coordinates.longitude)
+        ) {
+          const finalLat = Number(resolved.coordinates.latitude.toFixed(7));
+          const finalLng = Number(resolved.coordinates.longitude.toFixed(7));
+          setCoords({ latitude: finalLat, longitude: finalLng });
+          resolvedManualSignatureRef.current = sig;
+          setErrors(prev => {
+            if (!prev.coordinates) return prev;
+            const next = { ...prev };
+            delete next.coordinates;
+            return next;
+          });
+          return { latitude: finalLat, longitude: finalLng };
+        }
+      }
+
+      if (isMountedRef.current && seq === forwardGeocodeSeqRef.current) {
+        resolvedManualSignatureRef.current = '';
+        setCoords(null);
+        setHasLiveGpsCoords(false);
+        setErrors(prev => ({
+          ...prev,
+          coordinates:
+            'Could not find Latitude and Longitude for this address. Verify street, city, state & pincode or tap Use Current GPS.',
+        }));
+      }
+      return null;
+    } finally {
+      if (isMountedRef.current && seq === forwardGeocodeSeqRef.current) {
+        setIsResolvingCoords(false);
+      }
+    }
+  };
+
+  const coordsRef = useRef(coords);
+  coordsRef.current = coords;
+  const geocodeEnteredAddressRef = useRef(geocodeEnteredAddress);
+  geocodeEnteredAddressRef.current = geocodeEnteredAddress;
+
+  // Automatically fetch/update Latitude & Longitude whenever user enters or modifies address details
+  useEffect(() => {
+    if (isLocating) return;
+
+    const gpsSig = buildLocationSignature(streetArea, city, state, pincode);
+    if (
+      hasLiveGpsCoords &&
+      coordsRef.current &&
+      isValidCoordPair(coordsRef.current.latitude, coordsRef.current.longitude) &&
+      gpsSig === gpsCoordsSignatureRef.current
+    ) {
+      return;
+    }
+
+    const manualSig = buildFullAddressSignature(flatNo, streetArea, city, state, pincode, country);
+    if (
+      manualSig === resolvedManualSignatureRef.current &&
+      coordsRef.current &&
+      isValidCoordPair(coordsRef.current.latitude, coordsRef.current.longitude)
+    ) {
+      return;
+    }
+
+    const hasMinimumAddress =
+      pincode.trim().length >= 5 ||
+      (city.trim().length >= 2 && (streetArea.trim().length >= 3 || state.trim().length >= 2));
+
+    if (!hasMinimumAddress) {
+      forwardGeocodeSeqRef.current += 1;
+      resolvedManualSignatureRef.current = '';
+      setIsResolvingCoords(false);
+      if (!hasLiveGpsCoords && coordsRef.current) {
+        setCoords(null);
+      }
+      return;
+    }
+
+    const timerId = setTimeout(() => {
+      geocodeEnteredAddressRef.current({
+        flat: flatNo,
+        street: streetArea,
+        cityVal: city,
+        stateVal: state,
+        pinVal: pincode,
+        countryVal: country,
+      });
+    }, 600);
+
+    return () => {
+      clearTimeout(timerId);
+    };
+  }, [flatNo, streetArea, city, state, pincode, country, isLocating, hasLiveGpsCoords]);
+
+  /**
+   * Resolves mandatory latitude & longitude before persisting to API:
+   * - If live GPS matches current street/city/state/pincode, keeps exact GPS coords.
+   * - Otherwise verifies/fetches forward-geocoded coordinates for the entered address;
+   *   never substitutes stale coordinates when forward-geocoding fails.
    */
   const resolveCoordinatesForSave = async (): Promise<{
     latitude?: number;
@@ -682,37 +882,32 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
       };
     }
 
-    const queries = [
-      [flatNo.trim(), streetArea.trim(), city.trim(), state.trim(), pincode.trim(), country.trim()]
-        .filter(Boolean)
-        .join(', '),
-      [streetArea.trim(), city.trim(), state.trim(), pincode.trim(), country.trim()]
-        .filter(Boolean)
-        .join(', '),
-      [city.trim(), state.trim(), pincode.trim(), country.trim()].filter(Boolean).join(', '),
-    ];
-
-    for (const q of queries) {
-      const resolved = await forwardGeocodeAddress(q);
-      if (
-        resolved?.coordinates &&
-        isValidCoordPair(resolved.coordinates.latitude, resolved.coordinates.longitude)
-      ) {
-        const finalLat = Number(resolved.coordinates.latitude.toFixed(7));
-        const finalLng = Number(resolved.coordinates.longitude.toFixed(7));
-        setCoords({ latitude: finalLat, longitude: finalLng });
-        return {
-          latitude: finalLat,
-          longitude: finalLng,
-          fromGps: false,
-        };
-      }
-    }
-
-    if (coords && isValidCoordPair(coords.latitude, coords.longitude)) {
+    const manualSig = buildFullAddressSignature(flatNo, streetArea, city, state, pincode, country);
+    if (
+      manualSig === resolvedManualSignatureRef.current &&
+      coords &&
+      isValidCoordPair(coords.latitude, coords.longitude)
+    ) {
       return {
         latitude: Number(coords.latitude.toFixed(7)),
         longitude: Number(coords.longitude.toFixed(7)),
+        fromGps: false,
+      };
+    }
+
+    const geocoded = await geocodeEnteredAddress({
+      flat: flatNo,
+      street: streetArea,
+      cityVal: city,
+      stateVal: state,
+      pinVal: pincode,
+      countryVal: country,
+    });
+
+    if (geocoded && isValidCoordPair(geocoded.latitude, geocoded.longitude)) {
+      return {
+        latitude: geocoded.latitude,
+        longitude: geocoded.longitude,
         fromGps: false,
       };
     }
@@ -741,6 +936,25 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     try {
       const cleanPhone = receiverPhone.replace(/\D/g, '').slice(-10);
       const resolvedGeo = await resolveCoordinatesForSave();
+
+      if (!isValidCoordPair(resolvedGeo.latitude, resolvedGeo.longitude)) {
+        const coordErrorMsg =
+          'Latitude and Longitude are required for every delivery address. We could not convert this address into valid coordinates—please verify street, city, state & pincode or tap Use Current GPS.';
+        setErrors(prev => ({
+          ...prev,
+          coordinates:
+            'Valid Latitude & Longitude required. Verify address details or tap Use Current GPS.',
+        }));
+        scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+        showStatusModal({
+          type: 'warning',
+          title: 'Location Coordinates Required',
+          message: coordErrorMsg,
+          buttonText: 'OK',
+        });
+        return;
+      }
+
       const matchedCountryObj = countriesList.find(
         c => c.name.toLowerCase() === country.trim().toLowerCase(),
       );
@@ -820,6 +1034,12 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     gpsDetected &&
     buildLocationSignature(streetArea, city, state, pincode) === gpsCoordsSignatureRef.current;
 
+  const hasVerifiedManualCoords =
+    coords !== null &&
+    isValidCoordPair(coords.latitude, coords.longitude) &&
+    buildFullAddressSignature(flatNo, streetArea, city, state, pincode, country) ===
+      resolvedManualSignatureRef.current;
+
   const accuracySuffix =
     currentAddressMatchesGps && typeof gpsAccuracyMeters === 'number'
       ? ` (±${Math.round(gpsAccuracyMeters)}m)`
@@ -827,21 +1047,28 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
 
   const statusText = isLocating
     ? 'DETECTING CURRENT GPS...'
+    : isResolvingCoords
+    ? 'FETCHING LATITUDE & LONGITUDE...'
     : currentAddressMatchesGps && geocodeFailed
     ? 'COORDINATES CAPTURED'
     : currentAddressMatchesGps && isGpsApproximate
     ? `APPROXIMATE GPS${accuracySuffix}`
     : currentAddressMatchesGps
     ? `CURRENT GPS DETECTED${accuracySuffix}`
+    : hasVerifiedManualCoords
+    ? 'COORDINATES VERIFIED'
     : 'ADDRESS LOCATION';
 
-  const statusDotStyle = isLocating
-    ? { backgroundColor: colors.primary }
-    : currentAddressMatchesGps && (isGpsApproximate || geocodeFailed)
-    ? styles.statusDotAmber
-    : currentAddressMatchesGps
-    ? styles.statusDotGreen
-    : { backgroundColor: colors.textTertiary };
+  const statusDotStyle =
+    isLocating || isResolvingCoords
+      ? { backgroundColor: colors.primary }
+      : errors.coordinates
+      ? { backgroundColor: colors.error }
+      : currentAddressMatchesGps && (isGpsApproximate || geocodeFailed)
+      ? styles.statusDotAmber
+      : currentAddressMatchesGps || hasVerifiedManualCoords
+      ? styles.statusDotGreen
+      : { backgroundColor: colors.textTertiary };
 
   const coordsLabel =
     coords && isValidCoordPair(coords.latitude, coords.longitude)
@@ -853,23 +1080,24 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
     setFocusedField(null);
     const sig = buildLocationSignature(streetArea, city, state, pincode);
     if (hasLiveGpsCoords && sig === gpsCoordsSignatureRef.current) return;
+    const manualSig = buildFullAddressSignature(flatNo, streetArea, city, state, pincode, country);
+    if (
+      manualSig === resolvedManualSignatureRef.current &&
+      coords &&
+      isValidCoordPair(coords.latitude, coords.longitude)
+    ) {
+      return;
+    }
     if (pincode.trim().length < 5 && !city.trim()) return;
 
-    const query = [streetArea.trim(), city.trim(), state.trim(), pincode.trim(), country.trim()]
-      .filter(Boolean)
-      .join(', ');
-    if (!query) return;
-
-    const seq = ++forwardGeocodeSeqRef.current;
-    const resolved = await forwardGeocodeAddress(query);
-    if (!isMountedRef.current || seq !== forwardGeocodeSeqRef.current) return;
-
-    if (resolved?.coordinates && isValidCoordPair(resolved.coordinates.latitude, resolved.coordinates.longitude)) {
-      setCoords({
-        latitude: Number(resolved.coordinates.latitude.toFixed(7)),
-        longitude: Number(resolved.coordinates.longitude.toFixed(7)),
-      });
-    }
+    await geocodeEnteredAddress({
+      flat: flatNo,
+      street: streetArea,
+      cityVal: city,
+      stateVal: state,
+      pinVal: pincode,
+      countryVal: country,
+    });
   };
 
   return (
@@ -898,7 +1126,11 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
               styles.mapCard,
               {
                 backgroundColor: colors.surface,
-                borderColor: currentAddressMatchesGps ? colors.primary : colors.border,
+                borderColor: errors.coordinates
+                  ? colors.error
+                  : currentAddressMatchesGps || hasVerifiedManualCoords
+                  ? colors.primary
+                  : colors.border,
               },
             ]}
           >
@@ -1013,7 +1245,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
             <View style={styles.mapAddressInfoBox}>
               <View style={styles.gpsSummaryRow}>
                 <View style={[styles.locationIconBadge, { backgroundColor: `${colors.primary}14` }]}>
-                  {isLocating ? (
+                  {isLocating || isResolvingCoords ? (
                     <ActivityIndicator size="small" color={colors.primary} />
                   ) : (
                     <Ionicons
@@ -1045,6 +1277,46 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                       ? 'GPS coordinates captured. Enter street, city & pincode below.'
                       : 'Tap Use Current GPS to fill street, city, state & pincode'}
                   </Text>
+
+                  <View style={styles.autoCoordsRow}>
+                    <Ionicons
+                      name={coords && isValidCoordPair(coords.latitude, coords.longitude) ? 'compass-outline' : 'locate-outline'}
+                      size={12}
+                      color={
+                        errors.coordinates
+                          ? colors.error
+                          : coords && isValidCoordPair(coords.latitude, coords.longitude)
+                          ? colors.primary
+                          : colors.textTertiary
+                      }
+                      style={styles.gap4}
+                    />
+                    <Text
+                      style={[
+                        styles.autoCoordsText,
+                        {
+                          color: errors.coordinates
+                            ? colors.error
+                            : coords && isValidCoordPair(coords.latitude, coords.longitude)
+                            ? colors.textPrimary
+                            : colors.textTertiary,
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {isResolvingCoords
+                        ? 'Resolving Latitude & Longitude...'
+                        : coords && isValidCoordPair(coords.latitude, coords.longitude)
+                        ? `Lat: ${coords.latitude.toFixed(6)}  •  Lng: ${coords.longitude.toFixed(6)}`
+                        : 'Lat / Lng * (Auto-detected from address)'}
+                    </Text>
+                  </View>
+
+                  {errors.coordinates ? (
+                    <Text style={[styles.errorText, { color: colors.error }]}>
+                      {errors.coordinates}
+                    </Text>
+                  ) : null}
 
                   {currentAddressMatchesGps && (geocodeFailed || isGpsApproximate) ? (
                     <View style={styles.approxBanner}>
@@ -1232,7 +1504,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                       forwardGeocodeSeqRef.current += 1;
                       setGeocodeFailed(false);
                       setPincode(clean);
-                      if (errors.pincode) setErrors(prev => ({ ...prev, pincode: '' }));
+                      clearAddressFieldErrors('pincode');
                     }}
                   />
                 </View>
@@ -1278,7 +1550,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                       forwardGeocodeSeqRef.current += 1;
                       setGeocodeFailed(false);
                       setCity(text);
-                      if (errors.city) setErrors(prev => ({ ...prev, city: '' }));
+                      clearAddressFieldErrors('city');
                     }}
                   />
                 </View>
@@ -1402,11 +1674,13 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   placeholderTextColor={colors.inputPlaceholder}
                   value={flatNo}
                   onFocus={() => setFocusedField('flatNo')}
-                  onBlur={() => setFocusedField(null)}
+                  onBlur={handleManualLocationBlur}
                   onChangeText={text => {
                     manualEditDirtyRef.current = true;
+                    forwardGeocodeSeqRef.current += 1;
+                    setGeocodeFailed(false);
                     setFlatNo(text);
-                    if (errors.flatNo) setErrors(prev => ({ ...prev, flatNo: '' }));
+                    clearAddressFieldErrors('flatNo');
                   }}
                 />
               </View>
@@ -1453,7 +1727,7 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                     forwardGeocodeSeqRef.current += 1;
                     setGeocodeFailed(false);
                     setStreetArea(text);
-                    if (errors.streetArea) setErrors(prev => ({ ...prev, streetArea: '' }));
+                    clearAddressFieldErrors('streetArea');
                   }}
                 />
               </View>
@@ -2026,6 +2300,16 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginTop: 2,
     lineHeight: 17,
+  },
+  autoCoordsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 5,
+  },
+  autoCoordsText: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   useGpsPrimaryBtn: {
     flexDirection: 'row',
