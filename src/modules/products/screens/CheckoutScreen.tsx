@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -11,10 +11,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { AppHeader, Skeleton, SmartImage, useStatusModal } from '../../../components';
+import { AppHeader, SmartImage, useStatusModal } from '../../../components';
 import { useTheme } from '../../../theme';
 import { useAuth } from '../../auth';
-import { useAddress, SavedAddress } from '../../profile';
+import { CustomerService, useAddress, SavedAddress } from '../../profile';
 import { useCart } from '../context/CartContext';
 import { CartService } from '../services/cartService';
 import { LoyaltyService, LoyaltyCoupon } from '../services/loyaltyService';
@@ -55,7 +55,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
   const { selectedAddress, addresses, selectAndVerifyAddress, refreshAddresses } = useAddress();
-  const { items, totalAmount, totalQuantity, cartOrderId } = useCart();
+  const { items, totalAmount, totalQuantity, cartOrderId, ensureActiveDraftOrder } = useCart();
   const { showStatusModal } = useStatusModal();
 
   // Refresh delivery address list with cart order ID on mount
@@ -66,28 +66,138 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   }, [cartOrderId, refreshAddresses]);
 
   const [showAddressModal, setShowAddressModal] = useState<boolean>(false);
-  const [carriers, setCarriers] = useState<ShippingCarrier[]>([]);
   const [selectedCarrier, setSelectedCarrier] = useState<ShippingCarrier | null>(null);
   const [orderDeliveryFee, setOrderDeliveryFee] = useState<number | null>(null);
+  const [loadingDeliveryFee, setLoadingDeliveryFee] = useState<boolean>(true);
+  const [deliveryFeeError, setDeliveryFeeError] = useState<boolean>(false);
+  const [feeRefreshTrigger, setFeeRefreshTrigger] = useState<number>(0);
   const [loadingCarriers, setLoadingCarriers] = useState<boolean>(true);
   const [validating, setValidating] = useState<boolean>(false);
 
-  // Load computed_delivery_charge directly from sale.order if cartOrderId is active
+  const ensureDraftRef = useRef(ensureActiveDraftOrder);
+  ensureDraftRef.current = ensureActiveDraftOrder;
+  const cartOrderIdRef = useRef(cartOrderId);
+  cartOrderIdRef.current = cartOrderId;
+
+  // Sequentially sync draft order + address + carrier, then read Odoo computed_delivery_charge.
+  // Never clear loading state or fall back to "FREE" until server confirms exact charge.
   useEffect(() => {
-    let isMounted = true;
-    if (cartOrderId) {
-      CartService.getOrderComputedDeliveryCharge(cartOrderId)
-        .then(charge => {
-          if (isMounted && charge !== null) {
-            setOrderDeliveryFee(charge);
-          }
-        })
-        .catch(err => console.warn('Checkout order delivery charge note:', err));
+    let isCancelled = false;
+
+    if (loadingCarriers) {
+      setLoadingDeliveryFee(true);
+      return () => {
+        isCancelled = true;
+      };
     }
-    return () => {
-      isMounted = false;
+
+    if (!selectedAddress?.id || items.length === 0) {
+      setOrderDeliveryFee(null);
+      setDeliveryFeeError(false);
+      setLoadingDeliveryFee(false);
+      return () => {
+        isCancelled = true;
+      };
+    }
+
+    const syncAndFetchDeliveryFee = async () => {
+      setLoadingDeliveryFee(true);
+      setOrderDeliveryFee(null);
+      setDeliveryFeeError(false);
+
+      const shippingId = Number(selectedAddress.id);
+      const carrierId = selectedCarrier?.id ? Number(selectedCarrier.id) : undefined;
+
+      try {
+        let activeId = cartOrderIdRef.current ? Number(cartOrderIdRef.current) : null;
+        if (ensureDraftRef.current) {
+          const ensuredId = await ensureDraftRef.current({
+            shippingId,
+            carrierId,
+          });
+          if (isCancelled) return;
+          if (ensuredId) {
+            activeId = ensuredId;
+          }
+        }
+
+        if (!activeId) {
+          if (!isCancelled) {
+            setDeliveryFeeError(true);
+          }
+          return;
+        }
+
+        // Sync selected delivery address & carrier sequentially so Odoo recomputes delivery charge
+        try {
+          await CustomerService.selectAndVerifyDeliveryAddress(activeId, shippingId);
+        } catch {}
+        if (isCancelled) return;
+
+        if (carrierId) {
+          try {
+            await CartService.calculateShipping(activeId, carrierId);
+          } catch {}
+          if (isCancelled) return;
+        }
+
+        let charge = await CartService.getOrderComputedDeliveryCharge(activeId);
+        if (isCancelled) return;
+
+        // If stale/missing order prevented reading charge, recreate draft once and re-read
+        if (charge === null && ensureDraftRef.current) {
+          const recreatedId = await ensureDraftRef.current({
+            shippingId,
+            carrierId,
+            forceNew: true,
+          });
+          if (isCancelled) return;
+          if (recreatedId) {
+            try {
+              await CustomerService.selectAndVerifyDeliveryAddress(recreatedId, shippingId);
+              if (carrierId) {
+                await CartService.calculateShipping(recreatedId, carrierId);
+              }
+            } catch {}
+            if (isCancelled) return;
+            charge = await CartService.getOrderComputedDeliveryCharge(recreatedId);
+            if (isCancelled) return;
+          }
+        }
+
+        if (charge !== null && !isNaN(charge)) {
+          setOrderDeliveryFee(charge);
+          setDeliveryFeeError(false);
+        } else {
+          setOrderDeliveryFee(null);
+          setDeliveryFeeError(true);
+        }
+      } catch (err) {
+        console.warn('Checkout order delivery charge note:', err);
+        if (!isCancelled) {
+          setOrderDeliveryFee(null);
+          setDeliveryFeeError(true);
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoadingDeliveryFee(false);
+        }
+      }
     };
-  }, [cartOrderId, selectedAddress?.id]);
+
+    syncAndFetchDeliveryFee();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [
+    selectedAddress?.id,
+    selectedCarrier?.id,
+    loadingCarriers,
+    items.length,
+    totalAmount,
+    feeRefreshTrigger,
+  ]);
 
   // Loyalty Coupon state (Postman: "loyalty.card" search_read)
   const [couponCodeInput, setCouponCodeInput] = useState<string>('');
@@ -180,7 +290,6 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                     (c.name || '').trim().toLowerCase() === (carrier.name || '').trim().toLowerCase(),
                 ),
             );
-            setCarriers(uniqueList);
             const defaultCarrier =
               uniqueList.find(
                 (c: ShippingCarrier) =>
@@ -189,14 +298,12 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
               ) || uniqueList[0];
             setSelectedCarrier(defaultCarrier);
           } else {
-            setCarriers([]);
             setSelectedCarrier(null);
           }
         }
       } catch (err) {
         console.warn('Error loading shipping methods from API:', err);
         if (isMounted) {
-          setCarriers([]);
           setSelectedCarrier(null);
         }
       } finally {
@@ -214,9 +321,20 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   }, []);
 
   const discountAmount = appliedCoupon?.points ? Math.min(appliedCoupon.points, totalAmount) : 0;
-  const shippingPrice = orderDeliveryFee !== null ? orderDeliveryFee : (selectedCarrier?.fixed_price ?? 0);
+  const isDeliveryFeeCalculating = Boolean(
+    selectedAddress && items.length > 0 && (loadingCarriers || loadingDeliveryFee),
+  );
+  const hasConfirmedDeliveryFee = orderDeliveryFee !== null && !isNaN(orderDeliveryFee);
+  const shippingPrice = hasConfirmedDeliveryFee ? orderDeliveryFee : 0;
   const handlingFee = items.length > 0 ? 5 : 0;
-  const grandTotal = Math.max(0, Math.round((totalAmount - discountAmount + shippingPrice + handlingFee) * 100) / 100);
+  const baseOrderTotal = Math.max(
+    0,
+    Math.round((totalAmount - discountAmount + handlingFee) * 100) / 100,
+  );
+  const grandTotal = Math.max(
+    0,
+    Math.round((baseOrderTotal + shippingPrice) * 100) / 100,
+  );
 
   // Helper to format currency values cleanly with at most 2 digits after the decimal point
   const formatAmount = (val: number | string): string => {
@@ -249,11 +367,37 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
 
     setValidating(true);
     try {
+      const shippingId = selectedAddress?.id ? Number(selectedAddress.id) : undefined;
+      const carrierId = selectedCarrier?.id ? Number(selectedCarrier.id) : undefined;
+      let activeOrderId: number | null = cartOrderId ? Number(cartOrderId) : null;
+
+      if (ensureActiveDraftOrder) {
+        const ensuredId = await ensureActiveDraftOrder({
+          shippingId,
+          carrierId,
+        });
+        if (ensuredId) {
+          activeOrderId = ensuredId;
+        }
+      }
+
       // Validate minimum order on server API (Postman: /api/delivery/order/validate_minimum)
-      if (cartOrderId) {
+      if (activeOrderId) {
         try {
-          const valRes = await CartService.validateMinimumOrder(cartOrderId);
-          if (valRes.valid === false) {
+          let valRes = await CartService.validateMinimumOrder(activeOrderId);
+          if (valRes.orderNotFound && ensureActiveDraftOrder) {
+            const recreatedId = await ensureActiveDraftOrder({
+              shippingId,
+              carrierId,
+              forceNew: true,
+            });
+            if (recreatedId) {
+              activeOrderId = recreatedId;
+              valRes = await CartService.validateMinimumOrder(recreatedId);
+            }
+          }
+
+          if (valRes.valid === false && !valRes.orderNotFound) {
             const serverMin = valRes.minAmount;
             showStatusModal({
               type: 'warning',
@@ -274,14 +418,33 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
         }
       }
 
-      let resolvedShipping = shippingPrice;
-      if (cartOrderId) {
+      let resolvedShipping: number | null = hasConfirmedDeliveryFee ? shippingPrice : null;
+      if (activeOrderId) {
         try {
-          const freshFee = await CartService.getOrderComputedDeliveryCharge(cartOrderId);
-          if (freshFee !== null) {
+          if (shippingId) {
+            await CustomerService.selectAndVerifyDeliveryAddress(activeOrderId, shippingId);
+          }
+          if (carrierId) {
+            await CartService.calculateShipping(activeOrderId, carrierId);
+          }
+          const freshFee = await CartService.getOrderComputedDeliveryCharge(activeOrderId);
+          if (freshFee !== null && !isNaN(freshFee)) {
             resolvedShipping = freshFee;
+            setOrderDeliveryFee(freshFee);
+            setDeliveryFeeError(false);
           }
         } catch {}
+      }
+      if (resolvedShipping === null) {
+        showStatusModal({
+          type: 'warning',
+          title: 'Delivery Fee Unavailable',
+          message: 'We could not calculate the delivery fee for your selected address. Please retry before proceeding.',
+          confirmText: 'Retry',
+          cancelText: 'Cancel',
+          onConfirm: () => setFeeRefreshTrigger(t => t + 1),
+        });
+        return;
       }
       const finalGrandTotal = Math.max(
         0,
@@ -296,7 +459,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
         carrierId: selectedCarrier?.id,
         discount: discountAmount,
         couponCode: appliedCoupon?.code,
-        orderId: cartOrderId ? Number(cartOrderId) : undefined,
+        orderId: activeOrderId ? Number(activeOrderId) : undefined,
       });
     } finally {
       setValidating(false);
@@ -383,116 +546,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           )}
         </View>
 
-        {/* 2. Shipping / Delivery Method Selection (delivery.carrier) */}
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.border,
-              borderRadius: borderRadius.lg,
-            },
-          ]}
-        >
-          <View style={styles.cardHeaderRow}>
-            <View style={styles.iconHeadingRow}>
-              <View style={[styles.iconBox, { backgroundColor: colors.surfaceVariant }]}>
-                <Ionicons name="bicycle" size={18} color={colors.secondary} />
-              </View>
-              <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
-                Delivery Options
-              </Text>
-            </View>
-            <View style={[styles.pillBadge, { backgroundColor: colors.surfaceVariant }]}>
-              <Text style={[styles.pillText, { color: colors.primary }]}>FAST & SECURE</Text>
-            </View>
-          </View>
-
-          {loadingCarriers ? (
-            <View style={styles.carrierSkeletonList}>
-              {[1, 2].map(i => (
-                <View
-                  key={`carrier_skel_${i}`}
-                  style={[
-                    styles.carrierOption,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                      borderRadius: borderRadius.md,
-                    },
-                  ]}
-                >
-                  <Skeleton width={20} height={20} borderRadius={10} style={styles.mr10} />
-                  <View style={styles.flexOne}>
-                    <Skeleton width="55%" height={16} borderRadius={4} style={styles.mb6} />
-                    <Skeleton width="80%" height={12} borderRadius={4} />
-                  </View>
-                  <Skeleton width={44} height={16} borderRadius={4} />
-                </View>
-              ))}
-            </View>
-          ) : (
-            <View style={styles.carriersList}>
-              {carriers.map(carrier => {
-                const isSelected = selectedCarrier?.id === carrier.id;
-                return (
-                  <TouchableOpacity
-                    key={carrier.id}
-                    onPress={() => setSelectedCarrier(carrier)}
-                    activeOpacity={0.8}
-                    style={[
-                      styles.carrierOption,
-                      {
-                        backgroundColor: isSelected ? `${colors.primary}12` : colors.surface,
-                        borderColor: isSelected ? colors.primary : colors.border,
-                        borderRadius: borderRadius.md,
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name={isSelected ? 'radio-button-on' : 'radio-button-off'}
-                      size={20}
-                      color={isSelected ? colors.primary : colors.textTertiary}
-                      style={styles.mr10}
-                    />
-                    <View style={styles.flexOne}>
-                      <Text
-                        style={[
-                          styles.carrierName,
-                          isSelected ? styles.bold800 : styles.weight600,
-                          {
-                            color: colors.textPrimary,
-                          },
-                        ]}
-                      >
-                        {carrier.name}
-                      </Text>
-                      <Text style={[styles.carrierSub, { color: colors.textSecondary }]}>
-                        {carrier.name.toLowerCase().includes('express')
-                          ? '15 Mins doorstep express delivery guarantee'
-                          : 'Standard slot delivery at your doorstep'}
-                      </Text>
-                    </View>
-                    <Text
-                      style={[
-                        styles.carrierPrice,
-                        {
-                          color: carrier.fixed_price && carrier.fixed_price > 0 ? colors.textPrimary : colors.secondary,
-                        },
-                      ]}
-                    >
-                      {carrier.fixed_price && carrier.fixed_price > 0
-                        ? `₹${carrier.fixed_price}`
-                        : 'FREE'}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-        </View>
-
-        {/* 3. Items Summary */}
+        {/* 2. Items Summary */}
         <View
           style={[
             styles.card,
@@ -630,8 +684,28 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
             <Text style={[styles.billLabel, { color: colors.textSecondary }]}>
               Delivery Fee
             </Text>
-            {loadingCarriers ? (
-              <ActivityIndicator size="small" color={colors.primary} />
+            {!selectedAddress ? (
+              <Text style={[styles.billVal, { color: colors.textTertiary }]}>
+                Select address
+              </Text>
+            ) : isDeliveryFeeCalculating ? (
+              <View style={styles.feeCalculatingRow}>
+                <ActivityIndicator size="small" color={colors.primary} style={styles.mr6} />
+                <Text style={[styles.feeCalculatingText, { color: colors.textSecondary }]}>
+                  Calculating...
+                </Text>
+              </View>
+            ) : deliveryFeeError || !hasConfirmedDeliveryFee ? (
+              <TouchableOpacity
+                onPress={() => setFeeRefreshTrigger(t => t + 1)}
+                activeOpacity={0.7}
+                style={styles.feeRetryBtn}
+              >
+                <Ionicons name="refresh" size={13} color={colors.primary} style={styles.mr4} />
+                <Text style={[styles.feeRetryText, { color: colors.primary }]}>
+                  Tap to retry
+                </Text>
+              </TouchableOpacity>
             ) : (
               <Text
                 style={[
@@ -656,7 +730,27 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
 
           <View style={styles.billRow}>
             <Text style={[styles.totalToPayLabel, { color: colors.textPrimary }]}>Total to Pay</Text>
-            <Text style={[styles.totalToPayValue, { color: colors.primary }]}>₹{formatAmount(grandTotal)}</Text>
+            {isDeliveryFeeCalculating ? (
+              <View style={styles.totalCalculatingCol}>
+                <Text style={[styles.totalToPayValue, { color: colors.primary }]}>
+                  ₹{formatAmount(baseOrderTotal)}
+                </Text>
+                <Text style={[styles.shippingHintText, { color: colors.textSecondary }]}>
+                  + Calculating delivery fee...
+                </Text>
+              </View>
+            ) : !selectedAddress || !hasConfirmedDeliveryFee ? (
+              <View style={styles.totalCalculatingCol}>
+                <Text style={[styles.totalToPayValue, { color: colors.primary }]}>
+                  ₹{formatAmount(baseOrderTotal)}
+                </Text>
+                <Text style={[styles.shippingHintText, { color: colors.textSecondary }]}>
+                  + Delivery fee
+                </Text>
+              </View>
+            ) : (
+              <Text style={[styles.totalToPayValue, { color: colors.primary }]}>₹{formatAmount(grandTotal)}</Text>
+            )}
           </View>
         </View>
 
@@ -791,11 +885,21 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
             TOTAL TO PAY
           </Text>
           <Text style={[styles.bottomBarTotal, { color: colors.textPrimary }]}>
-            ₹{formatAmount(grandTotal)}
+            ₹{formatAmount(hasConfirmedDeliveryFee ? grandTotal : baseOrderTotal)}
           </Text>
-          {shippingPrice > 0 && (
+          {isDeliveryFeeCalculating ? (
             <Text style={[styles.shippingHintText, { color: colors.textSecondary }]}>
-              Incl. ₹{formatAmount(shippingPrice)} delivery fee
+              Calculating delivery fee...
+            </Text>
+          ) : !selectedAddress || !hasConfirmedDeliveryFee ? (
+            <Text style={[styles.shippingHintText, { color: colors.textSecondary }]}>
+              {selectedAddress ? 'Delivery fee pending' : '+ Delivery fee'}
+            </Text>
+          ) : (
+            <Text style={[styles.shippingHintText, { color: colors.textSecondary }]}>
+              {shippingPrice > 0
+                ? `Incl. ₹${formatAmount(shippingPrice)} delivery fee`
+                : 'Incl. FREE delivery'}
             </Text>
           )}
         </View>
@@ -809,18 +913,23 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
               handleProceedToPayment();
             }
           }}
-          disabled={validating}
+          disabled={validating || isDeliveryFeeCalculating}
           style={[
             styles.proceedBtn,
-            validating && styles.opacityValidating,
+            (validating || isDeliveryFeeCalculating) && styles.opacityValidating,
             {
               backgroundColor: colors.primary,
               borderRadius: borderRadius.md,
             },
           ]}
         >
-          {validating ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+          {validating || isDeliveryFeeCalculating ? (
+            <View style={styles.proceedBtnLoadingRow}>
+              <ActivityIndicator size="small" color="#FFFFFF" style={styles.mr6} />
+              <Text style={[styles.proceedBtnText, styles.whiteText]}>
+                {isDeliveryFeeCalculating ? 'CALCULATING...' : 'CHECKING...'}
+              </Text>
+            </View>
           ) : (
             <Text style={[styles.proceedBtnText, styles.whiteText]}>
               {!selectedAddress ? 'SELECT ADDRESS ›' : 'SELECT PAYMENT ›'}
@@ -917,7 +1026,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                       key={addr.id}
                       activeOpacity={0.75}
                       onPress={() => {
-                        selectAndVerifyAddress(addr.id, cartOrderId);
+                        selectAndVerifyAddress(addr.id);
                         setShowAddressModal(false);
                       }}
                       style={[
@@ -1760,5 +1869,37 @@ const styles = StyleSheet.create({
   },
   opacityLimitReached: {
     opacity: 0.65,
+  },
+  feeCalculatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  feeCalculatingText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  feeRetryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 2,
+  },
+  feeRetryText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  totalCalculatingCol: {
+    alignItems: 'flex-end',
+  },
+  proceedBtnLoadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  carrierCalculatingText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  carrierRateHintText: {
+    fontSize: 11.5,
+    fontWeight: '600',
   },
 });

@@ -13,6 +13,7 @@ const getCartOrderIdKey = (pid?: number | string | null) =>
   pid ? `@lb_fresh_cart_order_id_${pid}` : '@lb_fresh_cart_order_id_guest';
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
+let ensureDraftLockPromise: Promise<number | null> | null = null;
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isAuthenticated } = useAuth();
@@ -29,20 +30,224 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const cartOrderIdRef = useRef<number | null>(cartOrderId);
   cartOrderIdRef.current = cartOrderId;
 
-  const validateMinimumOrder = async (): Promise<{ valid: boolean; minAmount?: number; message?: string }> => {
-    const currentOrderId = cartOrderIdRef.current;
+  const syncOrderLinesToLocalItems = async (orderId: number) => {
+    try {
+      const detailRes = await CartService.fetchCartDetails(orderId);
+      const orderObj = Array.isArray(detailRes?.result) ? detailRes.result[0] : null;
+      const lineIds = Array.isArray(orderObj?.order_line) ? orderObj.order_line : [];
+      if (lineIds.length === 0) return;
+
+      const linesRes = await CartService.getOrderLines(lineIds);
+      const rawLines = Array.isArray(linesRes?.result) ? linesRes.result : [];
+      if (rawLines.length === 0) return;
+
+      const resolvedCart = await CartService.resolveVariantIds(
+        itemsRef.current.map(it => ({
+          productId: Number(it.product.id),
+          templateId: it.product.templateId ? Number(it.product.templateId) : undefined,
+          name: it.product.name,
+          quantity: it.quantity,
+          priceUnit: it.product.price,
+        })),
+      );
+
+      const lineByProductId = new Map<number, number>();
+      rawLines.forEach((l: any) => {
+        const pId = Array.isArray(l.product_id) ? l.product_id[0] : l.product_id;
+        if (pId && l.id) {
+          lineByProductId.set(Number(pId), Number(l.id));
+        }
+      });
+
+      const nextItems = itemsRef.current.map((it, idx) => {
+        const resolvedPid = resolvedCart[idx]?.productId ?? Number(it.product.id);
+        const matchedLineId =
+          lineByProductId.get(Number(resolvedPid)) ?? lineByProductId.get(Number(it.product.id));
+        return matchedLineId ? { ...it, lineId: matchedLineId } : it;
+      });
+      itemsRef.current = nextItems;
+      setItems(nextItems);
+      await persistItems(nextItems);
+    } catch (err) {
+      console.warn('syncOrderLinesToLocalItems note:', err);
+    }
+  };
+
+  const ensureActiveDraftOrder = async (options?: {
+    shippingId?: number;
+    carrierId?: number;
+    clientOrderRef?: string;
+    forceNew?: boolean;
+  }): Promise<number | null> => {
+    if (!isAuthenticated || !partnerId || itemsRef.current.length === 0) {
+      return null;
+    }
+
+    if (ensureDraftLockPromise && !options?.forceNew) {
+      return ensureDraftLockPromise;
+    }
+
+    const runEnsure = async (): Promise<number | null> => {
+      const pid = Number(partnerId);
+      if (!pid || isNaN(pid)) return null;
+      const oKey = getCartOrderIdKey(pid);
+
+      let candidateId = !options?.forceNew ? cartOrderIdRef.current : null;
+      if (!candidateId && !options?.forceNew) {
+        const storedId = await storage.getString(oKey);
+        if (storedId && !isNaN(Number(storedId)) && Number(storedId) > 0) {
+          candidateId = Number(storedId);
+        }
+      }
+
+      if (candidateId && !options?.forceNew) {
+        try {
+          const detailRes = await CartService.fetchCartDetails(candidateId);
+          const activeOrder = Array.isArray(detailRes?.result) ? detailRes.result[0] : null;
+          const orderPartnerId = Array.isArray(activeOrder?.partner_id)
+            ? activeOrder.partner_id[0]
+            : activeOrder?.partner_id;
+
+          if (
+            activeOrder &&
+            activeOrder.state === 'draft' &&
+            (!orderPartnerId || Number(orderPartnerId) === pid) &&
+            Array.isArray(activeOrder.order_line) &&
+            activeOrder.order_line.length === itemsRef.current.length
+          ) {
+            const linesRes = await CartService.getOrderLines(activeOrder.order_line);
+            const rawLines = Array.isArray(linesRes?.result) ? linesRes.result : [];
+            const resolvedCart = await CartService.resolveVariantIds(
+              itemsRef.current.map(it => ({
+                productId: Number(it.product.id),
+                templateId: it.product.templateId ? Number(it.product.templateId) : undefined,
+                name: it.product.name,
+                quantity: it.quantity,
+                priceUnit: it.product.price,
+              })),
+            );
+            const cartProductMap = new Map(resolvedCart.map(it => [it.productId, it.quantity]));
+            const allMatch =
+              rawLines.length === resolvedCart.length &&
+              rawLines.every((l: any) => {
+                const pId = Array.isArray(l.product_id) ? l.product_id[0] : l.product_id;
+                return cartProductMap.get(Number(pId)) === Number(l.product_uom_qty);
+              });
+
+            if (allMatch) {
+              cartOrderIdRef.current = candidateId;
+              setCartOrderId(candidateId);
+              await storage.set(oKey, String(candidateId));
+              if (options?.shippingId) {
+                try {
+                  await CartService.updateSaleOrderShipping(
+                    candidateId,
+                    options.shippingId,
+                    options.carrierId,
+                    options.clientOrderRef,
+                  );
+                } catch {}
+              }
+              return candidateId;
+            }
+          }
+
+          // Candidate order is missing, confirmed/cancelled, belongs to another partner, or has stale lines
+          CartService.invalidateRecentOrder(candidateId);
+          if (activeOrder && activeOrder.state === 'draft') {
+            try {
+              await CartService.clearCart(candidateId);
+            } catch {}
+          }
+        } catch (chkErr) {
+          console.warn('ensureActiveDraftOrder verify candidate note:', chkErr);
+        }
+      } else if (cartOrderIdRef.current && options?.forceNew) {
+        CartService.invalidateRecentOrder(cartOrderIdRef.current);
+      }
+
+      cartOrderIdRef.current = null;
+      setCartOrderId(null);
+      await storage.delete(oKey);
+
+      try {
+        const createRes = await CartService.createSaleOrder({
+          partnerId: pid,
+          partnerShippingId: options?.shippingId || pid,
+          partnerInvoiceId: options?.shippingId || pid,
+          carrierId: options?.carrierId,
+          clientOrderRef: options?.clientOrderRef,
+          forceNew: true,
+          items: itemsRef.current.map(item => ({
+            productId: Number(item.product.id) || 1,
+            templateId: item.product.templateId ? Number(item.product.templateId) : undefined,
+            name: item.product.name,
+            quantity: item.quantity,
+            priceUnit: item.product.price,
+          })),
+        });
+
+        if (createRes?.result && typeof createRes.result === 'number') {
+          const newOrderId = Number(createRes.result);
+          cartOrderIdRef.current = newOrderId;
+          setCartOrderId(newOrderId);
+          await storage.set(oKey, String(newOrderId));
+
+          if (options?.carrierId) {
+            try {
+              await CartService.calculateShipping(newOrderId, options.carrierId);
+            } catch {}
+          }
+
+          await syncOrderLinesToLocalItems(newOrderId);
+          return newOrderId;
+        }
+      } catch (createErr) {
+        console.warn('ensureActiveDraftOrder createSaleOrder note:', createErr);
+      }
+
+      return null;
+    };
+
+    const promise = runEnsure().finally(() => {
+      if (ensureDraftLockPromise === promise) {
+        ensureDraftLockPromise = null;
+      }
+    });
+    ensureDraftLockPromise = promise;
+    return promise;
+  };
+
+  const validateMinimumOrder = async (): Promise<{
+    valid: boolean;
+    minAmount?: number;
+    message?: string;
+    orderNotFound?: boolean;
+  }> => {
+    let currentOrderId = cartOrderIdRef.current;
+    if (!currentOrderId && itemsRef.current.length > 0) {
+      currentOrderId = await ensureActiveDraftOrder();
+    }
     if (!currentOrderId) {
       return { valid: true };
     }
     try {
-      const res = await CartService.validateMinimumOrder(currentOrderId);
+      let res = await CartService.validateMinimumOrder(currentOrderId);
+      if (res.orderNotFound && itemsRef.current.length > 0) {
+        CartService.invalidateRecentOrder(currentOrderId);
+        const recreatedId = await ensureActiveDraftOrder({ forceNew: true });
+        if (recreatedId) {
+          res = await CartService.validateMinimumOrder(recreatedId);
+        }
+      }
       if (res.minAmount !== undefined && !isNaN(Number(res.minAmount))) {
         setServerMinOrderAmount(Number(res.minAmount));
       }
       return {
-        valid: res.valid,
+        valid: res.orderNotFound ? true : res.valid,
         minAmount: res.minAmount,
         message: res.message,
+        orderNotFound: res.orderNotFound,
       };
     } catch (err) {
       console.warn('CartContext validateMinimumOrder note:', err);
@@ -103,7 +308,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   ? activeOrder.partner_id[0]
                   : activeOrder?.partner_id;
 
-                if ((!activeOrder || (orderPartnerId && Number(orderPartnerId) !== pid)) && isMounted) {
+                if (
+                  (!activeOrder ||
+                    activeOrder.state !== 'draft' ||
+                    (orderPartnerId && Number(orderPartnerId) !== pid)) &&
+                  isMounted
+                ) {
+                  CartService.invalidateRecentOrder(initialOrderId);
                   setCartOrderId(null);
                   await storage.delete(oKey);
                   initialOrderId = null;
@@ -323,6 +534,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // ── Clear Cart (Instant Local + Background Odoo API) ─────────────────────
   const clearCart = async (options?: { preserveServerOrder?: boolean }) => {
     const currentOrderId = cartOrderIdRef.current;
+    CartService.invalidateRecentOrder(currentOrderId);
+    cartOrderIdRef.current = null;
     setItems([]);
     setCartOrderId(null);
     const uKey = getCartStorageKey(partnerId);
@@ -420,6 +633,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         clearCart,
         refreshCartFromApi,
         setCartOrderId,
+        ensureActiveDraftOrder,
         validateMinimumOrder,
       }}
     >

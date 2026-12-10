@@ -19,6 +19,17 @@ export interface CartContextType {
   clearCart: (options?: { preserveServerOrder?: boolean }) => Promise<void> | void;
   refreshCartFromApi: () => Promise<void>;
   setCartOrderId?: (id: number | null) => void;
-  validateMinimumOrder?: () => Promise<{ valid: boolean; minAmount?: number; message?: string }>;
+  ensureActiveDraftOrder?: (options?: {
+    shippingId?: number;
+    carrierId?: number;
+    clientOrderRef?: string;
+    forceNew?: boolean;
+  }) => Promise<number | null>;
+  validateMinimumOrder?: () => Promise<{
+    valid: boolean;
+    minAmount?: number;
+    message?: string;
+    orderNotFound?: boolean;
+  }>;
 }
 

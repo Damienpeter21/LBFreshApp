@@ -343,13 +343,16 @@ export class PaymentService {
     message?: string;
   } | null> {
     try {
+      debugger
+      console.log(payload);
+
       const response = await callOdooCustomApi('/api/v1/sale/process_razorpay_payment', {
         order_id: Number(payload.orderId),
         journal_id: payload.journalId ?? 6, // 6 = Bank / Online Payment Journal
         razorpay_payment_id: payload.razorpayPaymentId || '',
         razorpay_order_id: payload.razorpayOrderId || '',
         razorpay_signature: payload.razorpaySignature || '',
-        payment_status: payload.paymentStatus || 'success',
+        payment_status: payload.paymentStatus,
       });
 
       // callOdooCustomApi returns the full JSON-RPC response; extract .result

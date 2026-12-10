@@ -7,6 +7,7 @@ export interface CreateSaleOrderPayload {
   partnerInvoiceId?: number;
   carrierId?: number;
   clientOrderRef?: string;
+  forceNew?: boolean;
   items: Array<{
     productId: number;
     templateId?: number;
@@ -74,6 +75,7 @@ export class CartService {
         fields: [
           'id',
           'name',
+          'state',
           'partner_id',
           'amount_untaxed',
           'amount_tax',
@@ -361,6 +363,23 @@ export class CartService {
   private static recentOrders: Map<string, { orderId: number; timestamp: number }> = new Map();
 
   /**
+   * Invalidates cached recent order ID(s) so deleted, confirmed, or cancelled orders
+   * are never reused by createSaleOrder's short-term deduplication guard.
+   */
+  static invalidateRecentOrder(orderId?: number | string | null): void {
+    if (orderId === undefined || orderId === null) {
+      CartService.recentOrders.clear();
+      return;
+    }
+    const targetId = Number(orderId);
+    for (const [key, entry] of CartService.recentOrders.entries()) {
+      if (Number(entry.orderId) === targetId) {
+        CartService.recentOrders.delete(key);
+      }
+    }
+  }
+
+  /**
    * Creates a new Sale Order with order lines.
    * Postman: "Create Sale Order" (sale item 3)
    * Enforces API-level idempotency and concurrency locking to prevent duplicate orders.
@@ -381,7 +400,7 @@ export class CartService {
 
     // 1. Idempotency Guard: Check if an identical order was already placed in the last 45 seconds
     const now = Date.now();
-    const existingRecent = CartService.recentOrders.get(dedupeKey);
+    const existingRecent = !payload.forceNew ? CartService.recentOrders.get(dedupeKey) : undefined;
     if (existingRecent && now - existingRecent.timestamp < 45000) {
       console.log(`[CartService] Suppressed duplicate order placement for key ${dedupeKey}. Reusing order ID ${existingRecent.orderId}`);
       return { result: existingRecent.orderId };
@@ -588,6 +607,7 @@ export class CartService {
     minAmount?: number;
     currentAmount?: number;
     message?: string;
+    orderNotFound?: boolean;
     error?: string;
     rawResult?: any;
   }> {
@@ -605,6 +625,25 @@ export class CartService {
       }
 
       if (data && typeof data === 'object') {
+        const msg = String(data.message || data.msg || data.error || '');
+        const lowerMsg = msg.toLowerCase();
+        const isMissingOrStaleOrder =
+          data.status === 'error' &&
+          (lowerMsg.includes('not found') ||
+            lowerMsg.includes('does not exist') ||
+            lowerMsg.includes('not in draft') ||
+            lowerMsg.includes('no draft') ||
+            lowerMsg.includes('invalid order'));
+
+        if (isMissingOrStaleOrder) {
+          return {
+            valid: true,
+            orderNotFound: true,
+            message: msg,
+            rawResult: data,
+          };
+        }
+
         const minAmount =
           data.min_amount ??
           data.minimum_amount ??
@@ -612,10 +651,16 @@ export class CartService {
           data.min_value ??
           data.minimum_order_value;
         const currentAmount = data.current_amount ?? data.total_amount ?? data.subtotal;
+        const explicitStatusValid =
+          data.status === 'success' || data.status === 'valid'
+            ? true
+            : data.status === 'error' || data.status === 'invalid'
+            ? false
+            : undefined;
         const isValid =
           data.valid ??
           data.is_valid ??
-          (data.status === 'success' || data.status === 'valid') ??
+          explicitStatusValid ??
           (minAmount !== undefined && currentAmount !== undefined
             ? Number(currentAmount) >= Number(minAmount)
             : true);

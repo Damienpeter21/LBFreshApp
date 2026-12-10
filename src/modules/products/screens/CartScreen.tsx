@@ -16,7 +16,7 @@ import { storage } from '../../../storage/AsyncStorage';
 import { useLocation } from '../../location';
 import { useTheme } from '../../../theme';
 import { useAuth } from '../../auth';
-import { useAddress } from '../../profile';
+import { CustomerService, useAddress } from '../../profile';
 import { useCart } from '../context/CartContext';
 import { CartService } from '../services/cartService';
 import { CartItem } from '../types/cart';
@@ -30,6 +30,9 @@ interface CartScreenProps {
   onNavigateToAddAddress?: () => void;
 }
 
+let latestEnsureDraftFn: ReturnType<typeof useCart>['ensureActiveDraftOrder'];
+let latestCartOrderId: number | null = null;
+
 export const CartScreen: React.FC<CartScreenProps> = ({
   onBack,
   onNavigateToShop,
@@ -42,31 +45,62 @@ export const CartScreen: React.FC<CartScreenProps> = ({
   const { user, isAuthenticated } = useAuth();
   const { openLocationPicker } = useLocation();
   const { selectedAddress } = useAddress();
-  const { items, totalAmount, totalQuantity, updateQuantity, removeFromCart, clearCart, isLoading, cartOrderId, setCartOrderId } = useCart();
+  const { items, totalAmount, totalQuantity, updateQuantity, removeFromCart, clearCart, isLoading, cartOrderId, setCartOrderId, ensureActiveDraftOrder } = useCart();
   const { showAlertDialog } = useAlertDialog();
 
   const [checkoutLoading, setCheckoutLoading] = useState<boolean>(false);
   const [showOrderConfirm, setShowOrderConfirm] = useState<boolean>(false);
   const [deliveryFee, setDeliveryFee] = useState<number | null>(null);
-  const [loadingDeliveryFee, setLoadingDeliveryFee] = useState<boolean>(true);
+  const [loadingDeliveryFee, setLoadingDeliveryFee] = useState<boolean>(false);
 
-  // Dynamically load delivery fee from order's computed_delivery_charge or backend shipping carriers API
+  latestEnsureDraftFn = ensureActiveDraftOrder;
+  latestCartOrderId = cartOrderId;
+
+  // Dynamically load delivery fee from order's computed_delivery_charge for the selected address.
+  // Never default to "FREE" (0) while loading or before an address-specific fee is confirmed.
   useEffect(() => {
-    let isMounted = true;
-    setLoadingDeliveryFee(true);
+    let isCancelled = false;
+
+    if (!isAuthenticated || !selectedAddress?.id || items.length === 0) {
+      setDeliveryFee(null);
+      setLoadingDeliveryFee(false);
+      return () => {
+        isCancelled = true;
+      };
+    }
 
     const loadFee = async () => {
+      setLoadingDeliveryFee(true);
+      setDeliveryFee(null);
+
       try {
-        if (cartOrderId) {
-          const orderFee = await CartService.getOrderComputedDeliveryCharge(cartOrderId);
-          if (isMounted && orderFee !== null) {
+        const shippingId = Number(selectedAddress.id);
+        let activeId = latestCartOrderId ? Number(latestCartOrderId) : null;
+
+        if (latestEnsureDraftFn) {
+          const ensuredId = await latestEnsureDraftFn({ shippingId });
+          if (isCancelled) return;
+          if (ensuredId) {
+            activeId = ensuredId;
+          }
+        }
+
+        if (activeId) {
+          try {
+            await CustomerService.selectAndVerifyDeliveryAddress(activeId, shippingId);
+          } catch {}
+          if (isCancelled) return;
+
+          const orderFee = await CartService.getOrderComputedDeliveryCharge(activeId);
+          if (isCancelled) return;
+          if (orderFee !== null && !isNaN(orderFee)) {
             setDeliveryFee(orderFee);
             return;
           }
         }
 
         const res = await CartService.getShippingMethods();
-        if (!isMounted) return;
+        if (isCancelled) return;
         const list = Array.isArray(res?.result) ? res.result : [];
         const standardCarrier =
           list.find(
@@ -76,28 +110,30 @@ export const CartScreen: React.FC<CartScreenProps> = ({
           ) || list[0];
         if (
           standardCarrier &&
-          typeof standardCarrier.fixed_price === 'number'
+          typeof standardCarrier.fixed_price === 'number' &&
+          standardCarrier.fixed_price > 0
         ) {
           setDeliveryFee(standardCarrier.fixed_price);
         } else {
-          setDeliveryFee(0);
+          setDeliveryFee(null);
         }
       } catch (err) {
         console.warn('Cart delivery fee note:', err);
-        if (isMounted) setDeliveryFee(0);
+        if (!isCancelled) setDeliveryFee(null);
       } finally {
-        if (isMounted) setLoadingDeliveryFee(false);
+        if (!isCancelled) setLoadingDeliveryFee(false);
       }
     };
 
     loadFee();
 
     return () => {
-      isMounted = false;
+      isCancelled = true;
     };
-  }, [cartOrderId]);
+  }, [isAuthenticated, selectedAddress?.id, items.length, totalAmount]);
 
-  const effectiveDeliveryFee = items.length > 0 && deliveryFee !== null ? deliveryFee : 0;
+  const hasConfirmedDeliveryFee = deliveryFee !== null && !isNaN(deliveryFee);
+  const effectiveDeliveryFee = items.length > 0 && hasConfirmedDeliveryFee ? deliveryFee : 0;
   const handlingFee = items.length > 0 ? 5 : 0;
   const totalSavings = Math.round(
     items.reduce(
@@ -740,8 +776,21 @@ export const CartScreen: React.FC<CartScreenProps> = ({
 
                   <View style={styles.billRow}>
                     <Text style={[styles.billLabel, { color: colors.textSecondary }]}>Delivery Fee</Text>
-                    {loadingDeliveryFee ? (
-                      <ActivityIndicator size="small" color={colors.primary} />
+                    {!isAuthenticated || !selectedAddress ? (
+                      <Text style={[styles.billValue, { color: colors.textTertiary }]}>
+                        Calculated at checkout
+                      </Text>
+                    ) : loadingDeliveryFee ? (
+                      <View style={styles.feeCalculatingRow}>
+                        <ActivityIndicator size="small" color={colors.primary} style={styles.mr6} />
+                        <Text style={[styles.feeCalculatingText, { color: colors.textSecondary }]}>
+                          Calculating...
+                        </Text>
+                      </View>
+                    ) : !hasConfirmedDeliveryFee ? (
+                      <Text style={[styles.billValue, { color: colors.textTertiary }]}>
+                        Calculated at checkout
+                      </Text>
                     ) : effectiveDeliveryFee > 0 ? (
                       <Text style={[styles.billValue, styles.bold700, { color: colors.textPrimary }]}>
                         ₹{formatAmount(effectiveDeliveryFee)}
@@ -798,6 +847,15 @@ export const CartScreen: React.FC<CartScreenProps> = ({
               <Text style={[styles.checkoutTotal, { color: colors.textPrimary }]}>
                 ₹{formatAmount(finalTotal)}
               </Text>
+              {isAuthenticated && loadingDeliveryFee ? (
+                <Text style={[styles.cartFeeHintText, { color: colors.textSecondary }]}>
+                  Calculating delivery fee...
+                </Text>
+              ) : !hasConfirmedDeliveryFee ? (
+                <Text style={[styles.cartFeeHintText, { color: colors.textSecondary }]}>
+                  + Delivery fee at checkout
+                </Text>
+              ) : null}
             </View>
 
             <TouchableOpacity
@@ -952,17 +1010,27 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                 </View>
                 <View style={styles.confirmBillRow}>
                   <Text style={[styles.confirmBillLabel, { color: colors.textSecondary }]}>Delivery Fee</Text>
-                  <Text
-                    style={[
-                      styles.confirmBillVal,
-                      styles.bold800,
-                      {
-                        color: effectiveDeliveryFee > 0 ? colors.textPrimary : colors.secondary,
-                      },
-                    ]}
-                  >
-                    {effectiveDeliveryFee > 0 ? `₹${formatAmount(effectiveDeliveryFee)}` : 'FREE'}
-                  </Text>
+                  {loadingDeliveryFee ? (
+                    <Text style={[styles.confirmBillVal, { color: colors.textSecondary }]}>
+                      Calculating...
+                    </Text>
+                  ) : !hasConfirmedDeliveryFee ? (
+                    <Text style={[styles.confirmBillVal, { color: colors.textSecondary }]}>
+                      At checkout
+                    </Text>
+                  ) : (
+                    <Text
+                      style={[
+                        styles.confirmBillVal,
+                        styles.bold800,
+                        {
+                          color: effectiveDeliveryFee > 0 ? colors.textPrimary : colors.secondary,
+                        },
+                      ]}
+                    >
+                      {effectiveDeliveryFee > 0 ? `₹${formatAmount(effectiveDeliveryFee)}` : 'FREE'}
+                    </Text>
+                  )}
                 </View>
                 {handlingFee > 0 && (
                   <View style={styles.confirmBillRow}>
@@ -1686,6 +1754,19 @@ const styles = StyleSheet.create({
   },
   confirmInfoIcon: {
     marginRight: 8,
+    marginTop: 1,
+  },
+  feeCalculatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  feeCalculatingText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  cartFeeHintText: {
+    fontSize: 10,
+    fontWeight: '600',
     marginTop: 1,
   },
 });

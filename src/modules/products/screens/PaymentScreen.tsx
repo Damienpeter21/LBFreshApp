@@ -50,7 +50,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
   const { colors, spacing, borderRadius, isDark } = useTheme();
   const { user } = useAuth();
   const { selectedAddress } = useAddress();
-  const { clearCart, items, cartOrderId } = useCart();
+  const { clearCart, items, cartOrderId, setCartOrderId, ensureActiveDraftOrder } = useCart();
   const { showStatusModal } = useStatusModal();
 
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethodType>('upi');
@@ -97,6 +97,49 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
     ];
 
   const isSubmittingRef = useRef<boolean>(false);
+  const staleOrderIdsRef = useRef<Set<number>>(new Set());
+
+  const persistActiveOrderId = async (newId: number, pId: number) => {
+    staleOrderIdsRef.current.delete(Number(newId));
+    setCartOrderId?.(Number(newId));
+    try {
+      await storage.set(`@lb_fresh_cart_order_id_${pId}`, String(newId));
+    } catch {}
+  };
+
+  const clearStaleOrderState = async (
+    staleId: number | string | null | undefined,
+    pId: number,
+  ) => {
+    const numId = staleId ? Number(staleId) : NaN;
+    if (!isNaN(numId) && numId > 0) {
+      staleOrderIdsRef.current.add(numId);
+      CartService.invalidateRecentOrder(numId);
+    }
+    setCartOrderId?.(null);
+    try {
+      await storage.delete(`@lb_fresh_cart_order_id_${pId}`);
+      await storage.delete('@lb_fresh_cart_order_id');
+    } catch {}
+  };
+
+  const reconcileFailedOrder = async (
+    failedOrderId: number | string,
+    pId: number,
+  ): Promise<boolean> => {
+    const numId = Number(failedOrderId);
+    CartService.invalidateRecentOrder(numId);
+    try {
+      const checkRes = await CartService.fetchCartDetails(numId);
+      const draftOrder = Array.isArray(checkRes?.result) ? checkRes.result[0] : null;
+      if (draftOrder && draftOrder.state === 'draft') {
+        await persistActiveOrderId(numId, pId);
+        return true;
+      }
+    } catch {}
+    await clearStaleOrderState(numId, pId);
+    return false;
+  };
 
   // Pre-warm live Razorpay gateway configuration from Odoo API on mount
   useEffect(() => {
@@ -107,7 +150,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
 
   const handlePayAndConfirmOrder = async () => {
     // Concurrency guard against rapid double-taps
-    if (isSubmittingRef.current || processing) {
+    if (isSubmittingRef.current || processing || isSuccess) {
       return;
     }
 
@@ -137,20 +180,26 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
 
     const partnerId = Number(user?.partnerId || user?.id || 2);
     const shippingId = selectedAddress?.id ? Number(selectedAddress.id) : undefined;
-    let orderId: number | string | null = propOrderId ? Number(propOrderId) : (cartOrderId ? Number(cartOrderId) : null);
+    const candidatePropId =
+      propOrderId && !staleOrderIdsRef.current.has(Number(propOrderId)) ? Number(propOrderId) : null;
+    let orderId: number | string | null = cartOrderId
+      ? Number(cartOrderId)
+      : candidatePropId;
     if (!orderId && partnerId) {
       try {
         const storedUserKey = await storage.getString(`@lb_fresh_cart_order_id_${partnerId}`);
-        if (storedUserKey && !isNaN(Number(storedUserKey))) {
-          orderId = Number(storedUserKey);
+        const parsed = storedUserKey ? Number(storedUserKey) : NaN;
+        if (!isNaN(parsed) && parsed > 0 && !staleOrderIdsRef.current.has(parsed)) {
+          orderId = parsed;
         }
       } catch {}
     }
     if (!orderId) {
       try {
         const storedId = await storage.getString('@lb_fresh_cart_order_id');
-        if (storedId && !isNaN(Number(storedId))) {
-          orderId = Number(storedId);
+        const parsed = storedId ? Number(storedId) : NaN;
+        if (!isNaN(parsed) && parsed > 0 && !staleOrderIdsRef.current.has(parsed)) {
+          orderId = parsed;
         }
       } catch {}
     }
@@ -158,8 +207,11 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
       try {
         const cartsRes = await CartService.fetchAllCarts(partnerId);
         const draftCarts = Array.isArray(cartsRes?.result) ? cartsRes.result : [];
-        if (draftCarts.length > 0 && draftCarts[0]?.id) {
-          orderId = Number(draftCarts[0].id);
+        const validCart = draftCarts.find(
+          (c: any) => c?.id && !staleOrderIdsRef.current.has(Number(c.id)),
+        );
+        if (validCart?.id) {
+          orderId = Number(validCart.id);
         }
       } catch {}
     }
@@ -167,10 +219,12 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
     try {
       // 1. Check if existing cart order is a valid draft order with matching lines on Odoo
       let validExistingOrder = false;
+      let existingOrderIsDraft = false;
       if (orderId && typeof orderId === 'number' && !isNaN(orderId)) {
         try {
           const detailRes = await CartService.fetchCartDetails(orderId);
           const activeOrder = Array.isArray(detailRes?.result) ? detailRes.result[0] : null;
+          existingOrderIsDraft = Boolean(activeOrder && activeOrder.state === 'draft');
           if (
             activeOrder &&
             activeOrder.state === 'draft' &&
@@ -201,6 +255,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
 
               if (allMatch) {
                 validExistingOrder = true;
+                await persistActiveOrderId(Number(orderId), partnerId);
                 try {
                   await CartService.updateSaleOrderShipping(
                     orderId,
@@ -228,12 +283,15 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
         }
       }
 
-      // If no valid draft order with matching lines exists, clean up old draft and create a fresh Sale Order
+      // If no valid draft order with matching lines exists, clean up old draft (only if still draft) and create a fresh Sale Order
       if (!validExistingOrder) {
         if (orderId && typeof orderId === 'number') {
-          try {
-            await CartService.clearCart(orderId);
-          } catch {}
+          if (existingOrderIsDraft) {
+            try {
+              await CartService.clearCart(orderId);
+            } catch {}
+          }
+          await clearStaleOrderState(orderId, partnerId);
         }
 
         const orderPayload = {
@@ -242,6 +300,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
           partnerInvoiceId: shippingId,
           carrierId,
           clientOrderRef: selectedMethod === 'cod' ? 'COD' : 'PENDING_PAYMENT',
+          forceNew: true,
           items: items.map(item => ({
             productId: Number(item.product.id) || 1,
             templateId: item.product.templateId ? Number(item.product.templateId) : undefined,
@@ -254,6 +313,7 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
         const saleRes = await CartService.createSaleOrder(orderPayload);
         if (saleRes?.result && typeof saleRes.result === 'number') {
           orderId = Number(saleRes.result);
+          await persistActiveOrderId(orderId, partnerId);
           if (carrierId) {
             try {
               await CartService.calculateShipping(orderId, carrierId);
@@ -285,8 +345,22 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
 
       // Validate minimum order requirement against Odoo backend API (Postman: /api/delivery/order/validate_minimum)
       try {
-        const minValRes = await CartService.validateMinimumOrder(orderId);
-        if (minValRes.valid === false) {
+        let minValRes = await CartService.validateMinimumOrder(orderId);
+        if (minValRes.orderNotFound && ensureActiveDraftOrder) {
+          await clearStaleOrderState(orderId, partnerId);
+          const recreatedId = await ensureActiveDraftOrder({
+            shippingId,
+            carrierId,
+            clientOrderRef: selectedMethod === 'cod' ? 'COD' : 'PENDING_PAYMENT',
+            forceNew: true,
+          });
+          if (recreatedId) {
+            orderId = recreatedId;
+            await persistActiveOrderId(recreatedId, partnerId);
+            minValRes = await CartService.validateMinimumOrder(recreatedId);
+          }
+        }
+        if (minValRes.valid === false && !minValRes.orderNotFound) {
           isSubmittingRef.current = false;
           setProcessing(false);
           const serverMin = minValRes.minAmount;
@@ -361,7 +435,6 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
             );
 
             if (!verification.success) {
-              setProcessing(false);
               // Report payment failed status to Odoo backend controller
               try {
                 await PaymentService.processRazorpayPaymentToOdoo({
@@ -371,6 +444,10 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
                 });
                 await CartService.updateSaleOrderRef(orderId, 'PAYMENT_FAILED');
               } catch {}
+
+              await reconcileFailedOrder(orderId, partnerId);
+              isSubmittingRef.current = false;
+              setProcessing(false);
 
               showStatusModal({
                 type: 'error',
@@ -395,6 +472,8 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
               await CartService.updateSaleOrderRef(orderId, 'PAYMENT_FAILED');
             } catch {}
 
+            await reconcileFailedOrder(orderId, partnerId);
+            isSubmittingRef.current = false;
             setProcessing(false);
             showStatusModal({
               type: 'error',
@@ -472,6 +551,8 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
             );
           } catch {}
 
+          await reconcileFailedOrder(orderId, partnerId);
+          isSubmittingRef.current = false;
           setProcessing(false);
 
           if (isUserCancelled) {
@@ -693,6 +774,9 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
       }, 1500);
     } catch (error: any) {
       console.error('Payment checkout error:', error);
+      const stillDraft = orderId ? await reconcileFailedOrder(orderId, partnerId) : false;
+      isSubmittingRef.current = false;
+      setProcessing(false);
       const errorMessage =
         error?.description ||
         error?.message ||
@@ -705,25 +789,25 @@ export const PaymentScreen: React.FC<PaymentScreenProps> = ({
         confirmText: 'Retry Payment',
         cancelText: 'Cancel',
         onConfirm: async () => {
-          // Trigger Odoo Retry Payment (Postman: "POST Retry Payment")
-          try {
-            await PaymentService.retryPayment({
-              orderId: typeof orderId === 'number' ? orderId : 1,
-              partnerId,
-              amount: totalAmount,
-              reference: `SO-${orderId}-RETRY-${Date.now()}`,
-            });
-          } catch (retryErr) {
-            console.warn('Odoo retryPayment note:', retryErr);
+          // Trigger Odoo Retry Payment only if the order is still an active draft
+          if (stillDraft && typeof orderId === 'number') {
+            try {
+              await PaymentService.retryPayment({
+                orderId,
+                partnerId,
+                amount: totalAmount,
+                reference: `SO-${orderId}-RETRY-${Date.now()}`,
+              });
+            } catch (retryErr) {
+              console.warn('Odoo retryPayment note:', retryErr);
+            }
           }
           handlePayAndConfirmOrder();
         },
       });
     } finally {
       setProcessing(false);
-      setTimeout(() => {
-        isSubmittingRef.current = false;
-      }, 2000);
+      isSubmittingRef.current = false;
     }
   };
 
