@@ -7,11 +7,9 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   useWindowDimensions,
   View,
@@ -19,6 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useTheme } from '../../../theme';
+import { OTP_CODE_LENGTH, OtpCodeInput, OtpTextInputInstance } from './OtpCodeInput';
 
 interface OtpVerificationModalProps {
   visible: boolean;
@@ -30,10 +29,9 @@ interface OtpVerificationModalProps {
   onResendOtp: () => Promise<void>;
 }
 
-const OTP_LENGTH = 6;
+const OTP_LENGTH = OTP_CODE_LENGTH;
 const RESEND_SECONDS = 60;
-const OTP_SLOTS = [0, 1, 2, 3, 4, 5];
-type TextInputInstance = React.ComponentRef<typeof TextInput>;
+type TextInputInstance = OtpTextInputInstance;
 
 export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
   visible,
@@ -50,7 +48,6 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
 
   const [emailOtp, setEmailOtp] = useState('');
   const [whatsappOtp, setWhatsappOtp] = useState('');
-  const [focusedField, setFocusedField] = useState<'email' | 'whatsapp' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [resendSuccessMsg, setResendSuccessMsg] = useState<string | null>(null);
   const [isResending, setIsResending] = useState(false);
@@ -87,7 +84,6 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
     submitLockRef.current = false;
     setEmailOtp('');
     setWhatsappOtp('');
-    setFocusedField(null);
     setErrorMessage(null);
     setResendSuccessMsg(null);
     setResendCountdown(RESEND_SECONDS);
@@ -189,91 +185,6 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
         setIsResending(false);
       }
     }
-  };
-
-  const renderOtpCells = (
-    value: string,
-    fieldKey: 'email' | 'whatsapp',
-    inputRef: React.RefObject<TextInputInstance | null>,
-    onChangeText: (text: string) => void,
-    returnKeyType: 'next' | 'done',
-    onSubmitEditing: () => void,
-    accessibilityLabel: string,
-  ) => {
-    const isFieldFocused = focusedField === fieldKey;
-    const isComplete = value.length === OTP_LENGTH;
-    const activeIndex = Math.min(value.length, OTP_LENGTH - 1);
-
-    const idleCellBg = isDark ? colors.surfaceVariant : '#F8FAFC';
-    const completeCellBg = isDark ? `${colors.primary}18` : '#F0FDF4';
-    const activeCellBg = isDark ? `${colors.primary}22` : '#FFFFFF';
-
-    return (
-      <Pressable
-        onPress={() => inputRef.current?.focus()}
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
-        style={styles.otpBoxesWrapper}
-      >
-        <View style={styles.otpBoxesRow} pointerEvents="none">
-          {OTP_SLOTS.map(idx => {
-            const digit = value[idx] || '';
-            const isActiveSlot = isFieldFocused && idx === activeIndex;
-            const hasDigit = digit.length > 0;
-            const slotBg = isActiveSlot
-              ? activeCellBg
-              : hasDigit || isComplete
-              ? completeCellBg
-              : idleCellBg;
-            const slotBorder = isActiveSlot
-              ? colors.primary
-              : hasDigit
-              ? `${colors.primary}85`
-              : colors.border;
-
-            return (
-              <View
-                key={idx}
-                style={[
-                  styles.otpDigitCell,
-                  isActiveSlot ? styles.otpDigitCellActive : styles.otpDigitCellIdle,
-                  {
-                    backgroundColor: slotBg,
-                    borderColor: slotBorder,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.otpDigitText,
-                    { color: hasDigit ? colors.textPrimary : colors.textTertiary },
-                  ]}
-                >
-                  {digit || '•'}
-                </Text>
-              </View>
-            );
-          })}
-        </View>
-
-        <TextInput
-          ref={inputRef}
-          value={value}
-          onChangeText={onChangeText}
-          onFocus={() => setFocusedField(fieldKey)}
-          onBlur={() => setFocusedField(prev => (prev === fieldKey ? null : prev))}
-          keyboardType="number-pad"
-          maxLength={OTP_LENGTH}
-          textContentType="oneTimeCode"
-          autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
-          returnKeyType={returnKeyType}
-          onSubmitEditing={onSubmitEditing}
-          caretHidden
-          selectTextOnFocus={false}
-          style={styles.hiddenOtpInput}
-        />
-      </Pressable>
-    );
   };
 
   const isVerifyDisabled =
@@ -440,15 +351,14 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
                 </View>
               </View>
 
-              {renderOtpCells(
-                emailOtp,
-                'email',
-                emailInputRef,
-                handleEmailOtpChange,
-                'next',
-                () => whatsappInputRef.current?.focus(),
-                'Enter 6-digit Email OTP code',
-              )}
+              <OtpCodeInput
+                value={emailOtp}
+                inputRef={emailInputRef}
+                onChangeText={handleEmailOtpChange}
+                returnKeyType="next"
+                onSubmitEditing={() => whatsappInputRef.current?.focus()}
+                accessibilityLabel="Enter 6-digit Email OTP code"
+              />
             </View>
 
             {/* WhatsApp 6-Digit OTP Section */}
@@ -481,15 +391,14 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
                 </View>
               </View>
 
-              {renderOtpCells(
-                whatsappOtp,
-                'whatsapp',
-                whatsappInputRef,
-                handleWhatsappOtpChange,
-                'done',
-                handleVerifyPress,
-                'Enter 6-digit WhatsApp OTP code',
-              )}
+              <OtpCodeInput
+                value={whatsappOtp}
+                inputRef={whatsappInputRef}
+                onChangeText={handleWhatsappOtpChange}
+                returnKeyType="done"
+                onSubmitEditing={handleVerifyPress}
+                accessibilityLabel="Enter 6-digit WhatsApp OTP code"
+              />
             </View>
 
             {/* Inline Resend Confirmation Notice */}
@@ -733,44 +642,6 @@ const styles = StyleSheet.create({
   digitCountText: {
     fontSize: 11.5,
     fontWeight: '700',
-  },
-  otpBoxesWrapper: {
-    position: 'relative',
-    height: 50,
-    justifyContent: 'center',
-  },
-  otpBoxesRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 7,
-  },
-  otpDigitCell: {
-    flex: 1,
-    height: 50,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  otpDigitCellActive: {
-    borderWidth: 1.8,
-  },
-  otpDigitCellIdle: {
-    borderWidth: 1.2,
-  },
-  otpDigitText: {
-    fontSize: 19,
-    fontWeight: '800',
-  },
-  hiddenOtpInput: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    opacity: 0.02,
-    color: 'transparent',
-    backgroundColor: 'transparent',
   },
   noticeContainer: {
     flexDirection: 'row',

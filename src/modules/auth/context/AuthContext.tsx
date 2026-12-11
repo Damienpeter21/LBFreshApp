@@ -11,8 +11,6 @@ interface AuthContextType {
   login: (payload: LoginPayload) => Promise<boolean>;
   loginWithGoogle: (payload?: Partial<LoginPayload & { name?: string }>) => Promise<boolean>;
   register: (payload: RegisterPayload) => Promise<boolean>;
-  forgotPassword: (email: string) => Promise<boolean>;
-  resetPassword: (email: string) => Promise<boolean>;
   updateUser: (updatedFields: Partial<AuthUser>) => void;
   logout: () => Promise<void>;
   clearError: () => void;
@@ -97,34 +95,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const forgotPassword = async (email: string): Promise<boolean> => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      await AuthService.forgotPassword(email);
-      return true;
-    } catch (err: any) {
-      setError(err?.message || 'Password reset request failed.');
-      return false;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const resetPassword = async (email: string): Promise<boolean> => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      await AuthService.resetPassword(email);
-      return true;
-    } catch (err: any) {
-      setError(err?.message || 'Password reset failed.');
-      return false;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const updateUser = (updatedFields: Partial<AuthUser>) => {
     setUser(prev => {
       if (!prev) return null;
@@ -179,8 +149,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         loginWithGoogle,
         register,
-        forgotPassword,
-        resetPassword,
         updateUser,
         logout,
         clearError,

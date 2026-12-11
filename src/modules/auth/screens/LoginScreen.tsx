@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   KeyboardAvoidingView,
@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -37,14 +38,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [password, setPassword] = useState('');
   const [showGooglePicker, setShowGooglePicker] = useState(false);
   const { login, loginWithGoogle, isLoading, error, clearError } = useAuth();
+  const emailInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       clearError();
+      const focusTimer = setTimeout(() => {
+        if (!showGooglePicker) {
+          emailInputRef.current?.focus();
+        }
+      }, 180);
       return () => {
+        clearTimeout(focusTimer);
         clearError();
       };
-    }, [clearError]),
+    }, [clearError, showGooglePicker]),
   );
 
   const handleLogin = async () => {
@@ -142,25 +151,33 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             label="Email Address"
             iconName="mail-outline"
             placeholder="name@example.com"
+            inputRef={emailInputRef}
             value={email}
             onChangeText={text => {
               setEmail(text);
               if (error) clearError();
             }}
+            autoFocus
             autoCapitalize="none"
+            autoComplete="email"
             keyboardType="email-address"
+            returnKeyType="next"
+            onSubmitEditing={() => passwordInputRef.current?.focus()}
           />
 
           <AuthInput
             label="Password"
             iconName="lock-closed-outline"
             placeholder="Enter your password"
+            inputRef={passwordInputRef}
             value={password}
             onChangeText={text => {
               setPassword(text);
               if (error) clearError();
             }}
             secureTextEntry
+            returnKeyType="done"
+            onSubmitEditing={handleLogin}
             hasError={!!error}
           />
 

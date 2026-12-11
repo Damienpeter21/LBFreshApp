@@ -20,6 +20,8 @@ interface AuthInputProps extends TextInputProps {
   prefix?: string;
   /** Optional custom right-hand component (e.g. verified badge, verify button) */
   rightComponent?: React.ReactNode;
+  /** Optional ref forwarded to the underlying TextInput */
+  inputRef?: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }
 
 export const AuthInput: React.FC<AuthInputProps> = ({
@@ -29,6 +31,7 @@ export const AuthInput: React.FC<AuthInputProps> = ({
   hasError,
   prefix,
   rightComponent,
+  inputRef,
   secureTextEntry,
   style,
   ...props
@@ -74,6 +77,7 @@ export const AuthInput: React.FC<AuthInputProps> = ({
         )}
 
         <TextInput
+          ref={inputRef}
           style={[
             styles.input,
             {

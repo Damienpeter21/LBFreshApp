@@ -57,7 +57,74 @@ export interface OtpResponse {
   userId?: number;
 }
 
-export { ODOO_CONFIG as AUTH_CONFIG };
+export interface ForgotPasswordApiResponse {
+  success: boolean;
+  message: string;
+}
+
+export interface ForgotPasswordVerifyResponse {
+  success: boolean;
+  message: string;
+  resetToken: string;
+}
+
+export interface ResetForgotPasswordPayload {
+  login: string;
+  resetToken: string;
+  newPassword: string;
+}
+
+function normalizeForgotPasswordEmail(email: string): string {
+  const trimmedEmail = (email ?? '').trim().toLowerCase();
+  if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    throw new Error('Please enter a valid email address.');
+  }
+  return trimmedEmail;
+}
+
+function extractForgotPasswordError(error: unknown, fallback: string): string {
+  if (!error) return fallback;
+  const anyErr = error as any;
+  const data = anyErr?.response?.data;
+  if (data && typeof data === 'object') {
+    const serverMsg = data.message || data.error || data.detail;
+    if (typeof serverMsg === 'string' && serverMsg.trim()) {
+      return serverMsg.trim();
+    }
+  }
+  if (typeof data === 'string' && data.trim() && data.trim().length < 180) {
+    return data.trim();
+  }
+  const msg = String(anyErr?.message || '');
+  const lower = msg.toLowerCase();
+  if (lower.includes('no internet connection') || lower.includes('network error')) {
+    return 'No internet connection. Please check your network and try again.';
+  }
+  if (lower.includes('timeout') || anyErr?.code === 'ECONNABORTED') {
+    return 'Request timed out. Please check your connection and try again.';
+  }
+  if (msg && msg.length < 180 && !msg.includes('Traceback') && !msg.includes('Request failed with status code')) {
+    return msg;
+  }
+  return fallback;
+}
+
+function extractResetTokenFromPayload(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const candidates: Array<Record<string, any> | undefined> = [
+    payload as Record<string, any>,
+    (payload as Record<string, any>).data,
+    (payload as Record<string, any>).result,
+  ];
+  for (const obj of candidates) {
+    if (!obj || typeof obj !== 'object') continue;
+    const raw = obj.reset_token ?? obj.resetToken ?? obj.token;
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      return raw.trim();
+    }
+  }
+  return null;
+}
 
 /**
  * Translates raw Odoo / server error messages into user-friendly login error messages.
@@ -551,78 +618,170 @@ export class AuthService {
   }
 
   /**
-   * Requests password reset using Postman "POST Forgot Password" endpoint
+   * Step 1: Sends a 6-digit password reset OTP to the user's registered email.
+   * Endpoint: POST /api/forgot-password/send-email-otp
    */
-  static async forgotPassword(email: string): Promise<boolean> {
-    const trimmedEmail = (email ?? '').trim().toLowerCase();
-    if (!trimmedEmail) {
-      throw new Error('Email is required');
-    }
+  static async sendForgotPasswordEmailOtp(email: string): Promise<ForgotPasswordApiResponse> {
+    const login = normalizeForgotPasswordEmail(email);
 
     try {
-      await callOdooRpc(
-        'res.users',
-        'reset_password',
-        [[], trimmedEmail],
-      );
-      return true;
-    } catch (error: any) {
-      console.warn('AuthService.forgotPassword notice:', error?.message || error);
-      const msg = String(error?.message || '');
-      if (msg.toLowerCase().includes('no account found')) {
-        throw new Error('No account found for this email address.');
+      const response = await axiosInstance({
+        method: 'POST',
+        url: '/api/forgot-password/send-email-otp',
+        headers: ODOO_DEFAULT_HEADERS,
+        skipAuth: true,
+        skipGlobalErrorToast: true,
+        data: { login },
+      });
+
+      const data = response.data;
+      if (!data || typeof data !== 'object') {
+        throw new Error('Unexpected response from server. Please try again.');
       }
-      throw error instanceof Error
-        ? error
-        : new Error('Password reset request failed. Please try again.');
+      if (data.success !== true) {
+        throw new Error(
+          typeof data.message === 'string' && data.message.trim()
+            ? data.message.trim()
+            : 'Unable to send verification code. Please try again.',
+        );
+      }
+
+      return {
+        success: true,
+        message:
+          typeof data.message === 'string' && data.message.trim()
+            ? data.message.trim()
+            : 'OTP sent successfully to your registered email address.',
+      };
+    } catch (error: unknown) {
+      throw new Error(
+        extractForgotPasswordError(
+          error,
+          'Unable to send verification code. Please check your connection and try again.',
+        ),
+      );
     }
   }
 
   /**
-   * Resets password using server password reset RPC
+   * Step 2: Verifies the email OTP and retrieves the temporary reset_token.
+   * Endpoint: POST /api/forgot-password/verify-email-otp
    */
-  static async resetPassword(email: string): Promise<boolean> {
-    const trimmedEmail = (email ?? '').trim().toLowerCase();
-    if (!trimmedEmail) {
-      throw new Error('Email is required');
+  static async verifyForgotPasswordEmailOtp(
+    email: string,
+    otp: string,
+  ): Promise<ForgotPasswordVerifyResponse> {
+    const login = normalizeForgotPasswordEmail(email);
+    const cleanOtp = (otp ?? '').replace(/\D/g, '').trim();
+    if (cleanOtp.length !== 6) {
+      throw new Error('Please enter the complete 6-digit verification code.');
     }
 
     try {
-      await callOdooRpc(
-        'res.users',
-        'reset_password',
-        [[], trimmedEmail],
-      );
-      return true;
-    } catch (error: any) {
-      console.warn('AuthService.resetPassword notice:', error?.message || error);
-      const msg = String(error?.message || '');
-      if (msg.toLowerCase().includes('no account found')) {
-        throw new Error('No account found for this email address.');
+      const response = await axiosInstance({
+        method: 'POST',
+        url: '/api/forgot-password/verify-email-otp',
+        headers: ODOO_DEFAULT_HEADERS,
+        skipAuth: true,
+        skipGlobalErrorToast: true,
+        data: { login, otp: cleanOtp },
+      });
+
+      const data = response.data;
+      if (!data || typeof data !== 'object') {
+        throw new Error('Unexpected response from server. Please try again.');
       }
-      throw error instanceof Error
-        ? error
-        : new Error('Password reset request failed. Please try again.');
+      if (data.success !== true) {
+        throw new Error(
+          typeof data.message === 'string' && data.message.trim()
+            ? data.message.trim()
+            : 'Invalid or expired OTP.',
+        );
+      }
+
+      const resetToken = extractResetTokenFromPayload(data);
+      if (!resetToken) {
+        throw new Error('Verification succeeded, but reset session could not be established. Please request a new code.');
+      }
+
+      return {
+        success: true,
+        message:
+          typeof data.message === 'string' && data.message.trim()
+            ? data.message.trim()
+            : 'Verification successful.',
+        resetToken,
+      };
+    } catch (error: unknown) {
+      throw new Error(
+        extractForgotPasswordError(error, 'Verification failed. Please check the code and try again.'),
+      );
     }
   }
 
   /**
-   * Refreshes token via Postman "POST Refresh Token" endpoint
+   * Step 3: Completes the password reset using the verified email and reset_token.
+   * Endpoint: POST /api/forgot-password/reset
    */
-  static async refreshToken(email: string): Promise<any> {
-    return axiosInstance({
-      method: 'POST',
-      url: '/web/reset_password',
-      headers: ODOO_DEFAULT_HEADERS,
-      data: {
-        jsonrpc: '2.0',
-        method: 'call',
-        params: {
-          login: email,
+  static async resetForgotPassword(
+    payload: ResetForgotPasswordPayload,
+  ): Promise<ForgotPasswordApiResponse> {
+    const login = normalizeForgotPasswordEmail(payload.login);
+    const resetToken = (payload.resetToken ?? '').trim();
+    const newPassword = payload.newPassword ?? '';
+
+    if (!resetToken) {
+      throw new Error('Verification session expired. Please verify your email again.');
+    }
+    if (!newPassword) {
+      throw new Error('Please enter a new password.');
+    }
+
+    try {
+      const response = await axiosInstance({
+        method: 'POST',
+        url: '/api/forgot-password/reset',
+        headers: ODOO_DEFAULT_HEADERS,
+        skipAuth: true,
+        skipGlobalErrorToast: true,
+        data: {
+          login,
+          reset_token: resetToken,
+          new_password: newPassword,
         },
-        id: 1,
-      },
-    });
+      });
+
+      const data = response.data;
+      if (!data || typeof data !== 'object') {
+        throw new Error('Unexpected response from server. Please try again.');
+      }
+      const hasExplicitError =
+        data.success === false ||
+        data.status === 'error' ||
+        Boolean(data.error);
+      if (hasExplicitError) {
+        const errMsg =
+          (typeof data.message === 'string' && data.message.trim()) ||
+          (typeof data.error === 'string' && data.error.trim()) ||
+          'Unable to reset password. Please try again.';
+        throw new Error(errMsg);
+      }
+
+      return {
+        success: true,
+        message:
+          typeof data.message === 'string' && data.message.trim()
+            ? data.message.trim()
+            : 'Your password has been reset successfully.',
+      };
+    } catch (error: unknown) {
+      throw new Error(
+        extractForgotPasswordError(
+          error,
+          'Could not reset your password. Please try again.',
+        ),
+      );
+    }
   }
 
   /**

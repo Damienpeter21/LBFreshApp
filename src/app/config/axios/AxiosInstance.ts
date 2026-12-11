@@ -93,7 +93,8 @@ const isAuthEndpoint = (url?: string): boolean => {
     url.includes('/jsonrpc') ||
     url.includes('/web/session/authenticate') ||
     url.includes('top_selling') ||
-    url.includes('/api/products/')
+    url.includes('/api/products/') ||
+    url.includes('/api/forgot-password/')
   );
 };
 

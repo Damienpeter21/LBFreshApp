@@ -27,6 +27,7 @@ export const AUTH_ROUTES = {
   LOGIN: 'Login',
   REGISTER: 'Register',
   FORGOT_PASSWORD: 'ForgotPassword',
+  FORGOT_PASSWORD_OTP: 'ForgotPasswordOtp',
   RESET_PASSWORD: 'ResetPassword',
 } as const;
 

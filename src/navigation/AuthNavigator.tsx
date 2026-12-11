@@ -1,7 +1,9 @@
 import React from 'react';
 import { createStackNavigator } from '@react-navigation/stack';
+import { ForgotPasswordProvider } from '../modules/auth/context/ForgotPasswordContext';
 import { useAuth } from '../modules/auth/hooks/useAuth';
 import {
+  ForgotPasswordOtpScreen,
   ForgotPasswordScreen,
   LoginScreen,
   RegisterScreen,
@@ -23,21 +25,22 @@ export const AuthNavigator: React.FC<AuthNavigatorProps> = ({
   const { clearError } = useAuth();
 
   return (
-    <Stack.Navigator
-      initialRouteName="Login"
-      screenOptions={{
-        headerShown: false,
-        cardStyle: { backgroundColor: '#F8F9FA' },
-      }}
-      screenListeners={{
-        focus: () => {
-          clearError();
-        },
-        blur: () => {
-          clearError();
-        },
-      }}
-    >
+    <ForgotPasswordProvider>
+      <Stack.Navigator
+        initialRouteName="Login"
+        screenOptions={{
+          headerShown: false,
+          cardStyle: { backgroundColor: '#F8F9FA' },
+        }}
+        screenListeners={{
+          focus: () => {
+            clearError();
+          },
+          blur: () => {
+            clearError();
+          },
+        }}
+      >
       <Stack.Screen name="Login">
         {(props: AuthScreenProps<'Login'>) => (
           <LoginScreen
@@ -80,9 +83,17 @@ export const AuthNavigator: React.FC<AuthNavigatorProps> = ({
         {(props: AuthScreenProps<'ForgotPassword'>) => (
           <ForgotPasswordScreen
             onNavigateToLogin={() => props.navigation.navigate('Login')}
-            onNavigateToResetPassword={(email?: string) =>
-              props.navigation.navigate('ResetPassword', { email })
-            }
+            onNavigateToVerifyOtp={() => props.navigation.navigate('ForgotPasswordOtp')}
+          />
+        )}
+      </Stack.Screen>
+
+      <Stack.Screen name="ForgotPasswordOtp">
+        {(props: AuthScreenProps<'ForgotPasswordOtp'>) => (
+          <ForgotPasswordOtpScreen
+            onRequireEmailStep={() => props.navigation.replace('ForgotPassword')}
+            onChangeEmail={() => props.navigation.navigate('ForgotPassword')}
+            onNavigateToResetPassword={() => props.navigation.navigate('ResetPassword')}
           />
         )}
       </Stack.Screen>
@@ -90,11 +101,18 @@ export const AuthNavigator: React.FC<AuthNavigatorProps> = ({
       <Stack.Screen name="ResetPassword">
         {(props: AuthScreenProps<'ResetPassword'>) => (
           <ResetPasswordScreen
-            initialEmail={props.route.params?.email}
-            onNavigateToLogin={() => props.navigation.navigate('Login')}
+            onRequireEmailStep={() => props.navigation.replace('ForgotPassword')}
+            onNavigateBackToOtp={() => props.navigation.navigate('ForgotPasswordOtp')}
+            onGoToLogin={() =>
+              props.navigation.reset({
+                index: 0,
+                routes: [{ name: 'Login' }],
+              })
+            }
           />
         )}
       </Stack.Screen>
-    </Stack.Navigator>
+      </Stack.Navigator>
+    </ForgotPasswordProvider>
   );
 };

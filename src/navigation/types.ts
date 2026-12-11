@@ -7,7 +7,8 @@ export type AuthStackParamList = {
   Login: { redirectTo?: keyof RootStackParamList } | undefined;
   Register: { redirectTo?: keyof RootStackParamList } | undefined;
   ForgotPassword: undefined;
-  ResetPassword: { email?: string } | undefined;
+  ForgotPasswordOtp: undefined;
+  ResetPassword: undefined;
 };
 
 export type RootStackParamList = {

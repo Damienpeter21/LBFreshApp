@@ -1,11 +1,13 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -15,45 +17,101 @@ import { useTheme } from '../../../theme';
 import { AuthButton } from '../components/AuthButton';
 import { AuthInput } from '../components/AuthInput';
 import { AuthLogo } from '../components/AuthLogo';
-import { useAuth } from '../hooks/useAuth';
+import { useForgotPasswordFlow } from '../context/ForgotPasswordContext';
+import { AuthService } from '../services/authService';
 
 interface ForgotPasswordScreenProps {
-  onNavigateToLogin?: () => void;
-  onNavigateToResetPassword?: (email?: string) => void;
-  onResetSuccess?: () => void;
+  onNavigateToLogin: () => void;
+  onNavigateToVerifyOtp: () => void;
 }
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
   onNavigateToLogin,
-  onNavigateToResetPassword,
-  onResetSuccess,
+  onNavigateToVerifyOtp,
 }) => {
   const insets = useSafeAreaInsets();
   const { colors, borderRadius } = useTheme();
+  const { email: flowEmail, markOtpSent, returnToEmailStep, resetFlow } = useForgotPasswordFlow();
 
-  const [email, setEmail] = useState('');
-  const [isSubmitted, setIsSubmitted] = useState(false);
-  const { forgotPassword, isLoading, error, clearError } = useAuth();
+  const [email, setEmail] = useState(flowEmail);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const submitLockRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const emailInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      resetFlow();
+    };
+  }, [resetFlow]);
 
   useFocusEffect(
     useCallback(() => {
-      clearError();
+      setFieldError(null);
+      returnToEmailStep();
+      const focusTimer = setTimeout(() => {
+        emailInputRef.current?.focus();
+      }, 180);
       return () => {
-        clearError();
+        clearTimeout(focusTimer);
+        setFieldError(null);
       };
-    }, [clearError]),
+    }, [returnToEmailStep]),
   );
 
-  const handleResetPassword = async () => {
-    if (!email) return;
-    const success = await forgotPassword(email);
-    if (success) {
-      setIsSubmitted(true);
-      if (onResetSuccess) {
-        onResetSuccess();
+  useEffect(() => {
+    if (flowEmail) {
+      setEmail(flowEmail);
+    }
+  }, [flowEmail]);
+
+  const handleBackToLogin = () => {
+    resetFlow();
+    onNavigateToLogin();
+  };
+
+  const handleSendVerificationCode = async () => {
+    if (isSubmitting || submitLockRef.current) return;
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) {
+      setFieldError('Please enter your email address.');
+      return;
+    }
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      setFieldError('Please enter a valid email address.');
+      return;
+    }
+
+    Keyboard.dismiss();
+    setFieldError(null);
+    setIsSubmitting(true);
+    submitLockRef.current = true;
+
+    try {
+      await AuthService.sendForgotPasswordEmailOtp(cleanEmail);
+      if (!isMountedRef.current) return;
+      markOtpSent(cleanEmail);
+      onNavigateToVerifyOtp();
+    } catch (err: any) {
+      if (isMountedRef.current) {
+        setFieldError(err?.message || 'Unable to send verification code. Please try again.');
+      }
+    } finally {
+      submitLockRef.current = false;
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
       }
     }
   };
+
+  const isDisabled = !email.trim() || isSubmitting;
 
   return (
     <KeyboardAvoidingView
@@ -65,69 +123,46 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
           styles.scrollContent,
           {
             paddingTop: Math.max(insets.top + 12, 20),
-            paddingBottom: Math.max(insets.bottom + 20, 24),
+            paddingBottom: Math.max(insets.bottom + 24, 28),
           },
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Top Nav Row */}
-        <View style={styles.topNavRow}>
-          {onNavigateToLogin ? (
+        <View style={styles.responsiveWrapper}>
+          {/* Top Navigation Row */}
+          <View style={styles.topNavRow}>
             <TouchableOpacity
-              onPress={onNavigateToLogin}
+              onPress={handleBackToLogin}
+              disabled={isSubmitting}
               activeOpacity={0.7}
-              style={[styles.backBtn, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Sign In"
+              style={[
+                styles.backBtn,
+                { backgroundColor: colors.surfaceVariant, borderColor: colors.border },
+              ]}
             >
               <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
             </TouchableOpacity>
-          ) : (
-            <View style={styles.backBtnSpacer} />
-          )}
 
-          <View style={styles.badgePill}>
-            <Text style={[styles.badgePillText, { color: colors.primary }]}>RECOVERY</Text>
+            <View style={[styles.badgePill, { backgroundColor: colors.surfaceVariant }]}>
+              <Text style={[styles.badgePillText, { color: colors.primary }]}>STEP 1 OF 3</Text>
+            </View>
           </View>
-        </View>
 
-        {/* Brand Logo Header */}
-        <AuthLogo size="medium" tagline="Recover your account and access your orders" />
+          {/* Brand Logo Header */}
+          <AuthLogo size="medium" tagline="Account recovery via email verification" />
 
-        {/* Header */}
-        <View style={styles.headerSection}>
-          <Text style={[styles.title, { color: colors.textPrimary }]}>
-            Reset Password
-          </Text>
-          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            Enter the email address associated with your LBFresh account and we'll send you a password reset link.
-          </Text>
-        </View>
-
-        {isSubmitted ? (
-          <View
-            style={[
-              styles.successCard,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.secondary,
-                borderRadius: borderRadius.xl,
-              },
-            ]}
-          >
-            <Ionicons name="checkmark-circle" size={48} color={colors.primary} style={styles.successIcon} />
-            <Text style={[styles.successTitle, { color: colors.textPrimary }]}>
-              Check Your Inbox
+          {/* Header */}
+          <View style={styles.headerSection}>
+            <Text style={[styles.title, { color: colors.textPrimary }]}>Forgot Password?</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+              Enter the email address registered with your LBFresh account and we will send you a 6-digit verification code to reset your password.
             </Text>
-            <Text style={[styles.successText, { color: colors.textSecondary }]}>
-              We have sent password recovery instructions to <Text style={[styles.successEmailBold, { color: colors.textPrimary }]}>{email}</Text>.
-            </Text>
-            <AuthButton
-              title="Return to Sign In"
-              onPress={onNavigateToLogin}
-              style={styles.returnBtn}
-            />
           </View>
-        ) : (
+
+          {/* Email Entry Card */}
           <View
             style={[
               styles.card,
@@ -142,48 +177,45 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
               label="Email Address"
               iconName="mail-outline"
               placeholder="name@example.com"
+              inputRef={emailInputRef}
               value={email}
               onChangeText={text => {
                 setEmail(text);
-                if (error) clearError();
+                if (fieldError) setFieldError(null);
               }}
+              editable={!isSubmitting}
+              autoFocus
               autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="email"
               keyboardType="email-address"
-              error={error || undefined}
+              returnKeyType="done"
+              onSubmitEditing={handleSendVerificationCode}
+              error={fieldError || undefined}
             />
 
             <AuthButton
-              title="Send Reset Link"
-              loading={isLoading}
-              disabled={!email}
-              onPress={handleResetPassword}
+              title="Send Verification Code"
+              loading={isSubmitting}
+              disabled={isDisabled}
+              onPress={handleSendVerificationCode}
             />
-
-            {onNavigateToResetPassword && (
-              <TouchableOpacity
-                onPress={() => onNavigateToResetPassword(email)}
-                style={styles.resetCodeBtn}
-              >
-                <Text style={[styles.footerLink, styles.resetCodeText, { color: colors.secondary }]}>
-                  Have a reset code? Set New Password ›
-                </Text>
-              </TouchableOpacity>
-            )}
           </View>
-        )}
 
-        {onNavigateToLogin && !isSubmitted && (
+          {/* Footer Link */}
           <View style={styles.footerContainer}>
             <Text style={[styles.footerText, { color: colors.textSecondary }]}>
               Remember your password?
             </Text>
-            <TouchableOpacity onPress={onNavigateToLogin}>
-              <Text style={[styles.footerLink, { color: colors.primary }]}>
-                Sign In
-              </Text>
+            <TouchableOpacity
+              onPress={handleBackToLogin}
+              disabled={isSubmitting}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.footerLink, { color: colors.primary }]}>Sign In</Text>
             </TouchableOpacity>
           </View>
-        )}
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -196,6 +228,11 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     flexGrow: 1,
+  },
+  responsiveWrapper: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   topNavRow: {
     flexDirection: 'row',
@@ -213,8 +250,8 @@ const styles = StyleSheet.create({
   },
   badgePill: {
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
+    paddingVertical: 5,
+    borderRadius: 8,
   },
   badgePillText: {
     fontSize: 11,
@@ -239,34 +276,15 @@ const styles = StyleSheet.create({
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.05,
-    shadowRadius: 10,
+    shadowRadius: 12,
     elevation: 3,
-  },
-  successCard: {
-    padding: 24,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 3,
-  },
-  successTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    marginBottom: 8,
-  },
-  successText: {
-    fontSize: 14,
-    textAlign: 'center',
-    lineHeight: 20,
   },
   footerContainer: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 24,
+    marginTop: 28,
+    gap: 6,
   },
   footerText: {
     fontSize: 14,
@@ -274,26 +292,5 @@ const styles = StyleSheet.create({
   footerLink: {
     fontSize: 14,
     fontWeight: '800',
-    marginLeft: 6,
-  },
-  backBtnSpacer: {
-    width: 38,
-  },
-  successIcon: {
-    marginBottom: 12,
-  },
-  successEmailBold: {
-    fontWeight: '700',
-  },
-  returnBtn: {
-    marginTop: 20,
-    width: '100%',
-  },
-  resetCodeBtn: {
-    marginTop: 14,
-    alignSelf: 'center',
-  },
-  resetCodeText: {
-    fontSize: 13,
   },
 });
