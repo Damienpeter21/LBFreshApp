@@ -1,7 +1,7 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
-  ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -42,20 +42,42 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [phoneError, setPhoneError] = useState<string | null>(null);
 
-  // OTP Verification States
-  const [isVerified, setIsVerified] = useState(false);
+  // Independent verification & automated signup states
+  const [isEmailVerified, setIsEmailVerified] = useState(false);
+  const [isMobileVerified, setIsMobileVerified] = useState(false);
   const [showOtpModal, setShowOtpModal] = useState(false);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [signupStatus, setSignupStatus] = useState<'idle' | 'creating' | 'success' | 'error'>('idle');
+  const [signupError, setSignupError] = useState<string | null>(null);
 
   const [showGooglePicker, setShowGooglePicker] = useState(false);
 
   const { register, loginWithGoogle, isLoading, error, clearError } = useAuth();
 
+  const isMountedRef = useRef(true);
+  const otpRequestLockRef = useRef(false);
+  const signupInFlightRef = useRef(false);
+  const hasCompletedSignupRef = useRef(false);
+  const verifiedTargetRef = useRef<{ email: string; phone: string } | null>(null);
+
+  const isVerified = isEmailVerified && isMobileVerified;
+  const isCreatingAccount = signupStatus === 'creating';
+  const isSignupComplete = signupStatus === 'success';
+  const isFlowBusy = isSendingOtp || isVerifyingOtp || isCreatingAccount;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       setValidationError(null);
       setPhoneError(null);
+      setSignupError(null);
       clearError();
       return () => {
         setValidationError(null);
@@ -123,90 +145,160 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
     return true;
   };
 
-  // Trigger Send OTP API
+  // Trigger Send OTP API (existing /api/signup/send_otp)
   const handleInitiateVerification = async () => {
+    if (otpRequestLockRef.current || isFlowBusy || isSignupComplete) return;
     if (!validateFormBeforeOtp()) return;
 
+    Keyboard.dismiss();
+    otpRequestLockRef.current = true;
     setIsSendingOtp(true);
     setValidationError(null);
+    setSignupError(null);
     try {
+      const cleanEmail = email.trim().toLowerCase();
       const cleanPhone = phone.replace(/\D/g, '');
       const res = await AuthService.sendSignupOtp({
         name: name.trim(),
-        email: email.trim().toLowerCase(),
+        email: cleanEmail,
         phone: cleanPhone,
         password: password.trim(),
       });
 
-      showSuccessToast(res.message || 'OTP sent to your Email and WhatsApp');
+      if (!isMountedRef.current) return;
+      showSuccessToast(res.message || 'Verification codes sent to your Email and WhatsApp.');
       setShowOtpModal(true);
     } catch (err: any) {
-      const msg = err?.message || 'Failed to send OTP. Please check your network and details.';
-      setValidationError(msg);
-      showErrorToast(msg);
+      if (isMountedRef.current) {
+        const msg = err?.message || 'Failed to send OTP. Please check your network and details.';
+        setValidationError(msg);
+        showErrorToast(msg);
+      }
     } finally {
-      setIsSendingOtp(false);
+      otpRequestLockRef.current = false;
+      if (isMountedRef.current) {
+        setIsSendingOtp(false);
+      }
     }
   };
 
-  // Verify entered OTPs
+  // Automatic account registration (called immediately once both email & mobile OTPs pass, or via Retry on failure)
+  const executeAutoRegistration = async (verifiedContacts?: { email: string; phone: string }) => {
+    if (signupInFlightRef.current || hasCompletedSignupRef.current) {
+      return;
+    }
+
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phone.replace(/\D/g, '');
+    const cleanPassword = password.trim();
+    const cleanConfirm = confirmPassword.trim();
+
+    const activeTarget = verifiedContacts || verifiedTargetRef.current;
+    const contactsMatchVerified =
+      Boolean(activeTarget) &&
+      activeTarget?.email === cleanEmail &&
+      activeTarget?.phone === cleanPhone;
+
+    if (!contactsMatchVerified || (!verifiedContacts && (!isEmailVerified || !isMobileVerified))) {
+      setValidationError('Please verify both Email and Mobile Number before creating your account.');
+      return;
+    }
+
+    if (!cleanName || !cleanEmail || !cleanPhone || !cleanPassword || !cleanConfirm) {
+      setValidationError('All registration details are required.');
+      return;
+    }
+
+    if (cleanPassword !== cleanConfirm) {
+      setValidationError('Passwords do not match.');
+      return;
+    }
+
+    Keyboard.dismiss();
+    signupInFlightRef.current = true;
+    setSignupStatus('creating');
+    setSignupError(null);
+    setValidationError(null);
+    clearError();
+
+    try {
+      const success = await register({
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        password: cleanPassword,
+      });
+
+      if (success) {
+        hasCompletedSignupRef.current = true;
+        if (isMountedRef.current) {
+          setSignupStatus('success');
+        }
+        showSuccessToast('Account created successfully! Welcome to LBFresh.');
+        if (onRegisterSuccess) {
+          onRegisterSuccess();
+        }
+      } else if (isMountedRef.current) {
+        setSignupStatus('error');
+        setSignupError('Account creation failed. Please review your details and retry.');
+      }
+    } catch (err: any) {
+      if (isMountedRef.current) {
+        setSignupStatus('error');
+        setSignupError(err?.message || 'Unable to create your account. Please retry.');
+      }
+    } finally {
+      signupInFlightRef.current = false;
+    }
+  };
+
+  // Verify entered OTPs using existing /api/signup/verify_otp API and automatically initiate signup
   const handleVerifyOtp = async (otpData: { emailOtp: string; whatsappOtp: string }) => {
+    if (isVerifyingOtp || signupInFlightRef.current || hasCompletedSignupRef.current) {
+      return;
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phone.replace(/\D/g, '');
+
     setIsVerifyingOtp(true);
     try {
-      const cleanPhone = phone.replace(/\D/g, '');
       const res = await AuthService.verifySignupOtp({
-        email: email.trim().toLowerCase(),
+        email: cleanEmail,
         phone: cleanPhone,
         emailOtp: otpData.emailOtp,
         whatsappOtp: otpData.whatsappOtp,
       });
 
-      setIsVerified(true);
+      if (!res?.success) {
+        throw new Error(res?.message || 'OTP verification did not succeed.');
+      }
+
+      if (!isMountedRef.current) return;
+
+      // Both Email and Mobile verifications confirmed by server API
+      verifiedTargetRef.current = { email: cleanEmail, phone: cleanPhone };
+      setIsEmailVerified(true);
+      setIsMobileVerified(true);
       setShowOtpModal(false);
-      showSuccessToast(res.message || 'Account verified successfully!');
+      showSuccessToast(res.message || 'Email and Mobile verified! Creating your account...');
+
+      // Immediately & automatically trigger account registration without extra user click
+      await executeAutoRegistration({ email: cleanEmail, phone: cleanPhone });
     } catch (err: any) {
       throw err;
     } finally {
-      setIsVerifyingOtp(false);
+      if (isMountedRef.current) {
+        setIsVerifyingOtp(false);
+      }
     }
   };
 
-  // Resend fresh OTPs
+  // Resend fresh OTPs (existing /api/signup/resend_otp)
   const handleResendOtp = async () => {
     const res = await AuthService.resendSignupOtp(email.trim().toLowerCase());
     showSuccessToast(res.message || 'Fresh OTPs sent to your Email and WhatsApp');
-  };
-
-  // Final account registration
-  const handleRegister = async () => {
-    setValidationError(null);
-
-    if (!isVerified) {
-      setValidationError('Please verify your account via OTP first.');
-      return;
-    }
-
-    if (!name || !email || !phone || !password || !confirmPassword) {
-      setValidationError('All fields are required.');
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setValidationError('Passwords do not match.');
-      return;
-    }
-
-    const cleanPhone = phone.replace(/\D/g, '');
-    const success = await register({
-      name: name.trim(),
-      email: email.trim().toLowerCase(),
-      phone: cleanPhone,
-      password: password.trim(),
-    });
-
-    if (success && onRegisterSuccess) {
-      onRegisterSuccess();
-    }
   };
 
   const handleSelectGoogleAccount = async (account: {
@@ -251,9 +343,11 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
           {onNavigateToLogin ? (
             <TouchableOpacity
               onPress={onNavigateToLogin}
+              disabled={isCreatingAccount || isVerifyingOtp}
               activeOpacity={0.7}
               style={[
                 styles.backBtn,
+                (isCreatingAccount || isVerifyingOtp) && styles.disabledControlOpacity,
                 { backgroundColor: colors.surfaceVariant, borderColor: colors.border },
               ]}
             >
@@ -286,13 +380,15 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
           <AuthInput
             label="Full Name"
             iconName="person-outline"
-            placeholder="John Doe"
+            placeholder="Enter full name"
             value={name}
             onChangeText={text => {
               setName(text);
               if (error) clearError();
+              if (signupError) setSignupError(null);
               if (validationError) setValidationError(null);
             }}
+            editable={!isFlowBusy && !isSignupComplete}
             autoCapitalize="words"
           />
 
@@ -300,18 +396,28 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
           <AuthInput
             label="Email Address"
             iconName="mail-outline"
-            placeholder="name@example.com"
+            placeholder="Enter email address"
             value={email}
             onChangeText={text => {
               setEmail(text);
-              if (isVerified) setIsVerified(false);
+              if (text.trim().toLowerCase() !== verifiedTargetRef.current?.email) {
+                if (isEmailVerified) setIsEmailVerified(false);
+                if (signupStatus !== 'idle') setSignupStatus('idle');
+                hasCompletedSignupRef.current = false;
+                if (verifiedTargetRef.current) {
+                  verifiedTargetRef.current = null;
+                  if (isMobileVerified) setIsMobileVerified(false);
+                }
+              }
               if (error) clearError();
+              if (signupError) setSignupError(null);
               if (validationError) setValidationError(null);
             }}
+            editable={!isFlowBusy && !isSignupComplete}
             autoCapitalize="none"
             keyboardType="email-address"
             rightComponent={
-              isVerified ? (
+              isEmailVerified ? (
                 <View style={styles.verifiedPill}>
                   <Ionicons name="checkmark-circle" size={14} color="#2E7D32" style={styles.verifiedPillIcon} />
                   <Text style={styles.verifiedPillText}>Verified</Text>
@@ -324,22 +430,32 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
           <AuthInput
             label="Mobile Number"
             iconName="call-outline"
-            placeholder="98765 43210"
+            placeholder="Enter mobile number"
             prefix="+91"
             value={phone}
             onChangeText={text => {
               const numericOnly = text.replace(/\D/g, '');
               setPhone(numericOnly);
-              if (isVerified) setIsVerified(false);
+              if (numericOnly !== verifiedTargetRef.current?.phone) {
+                if (isMobileVerified) setIsMobileVerified(false);
+                if (signupStatus !== 'idle') setSignupStatus('idle');
+                hasCompletedSignupRef.current = false;
+                if (verifiedTargetRef.current) {
+                  verifiedTargetRef.current = null;
+                  if (isEmailVerified) setIsEmailVerified(false);
+                }
+              }
               if (phoneError) setPhoneError(null);
               if (error) clearError();
+              if (signupError) setSignupError(null);
               if (validationError) setValidationError(null);
             }}
+            editable={!isFlowBusy && !isSignupComplete}
             keyboardType="phone-pad"
             maxLength={10}
             error={phoneError || undefined}
             rightComponent={
-              isVerified ? (
+              isMobileVerified ? (
                 <View style={styles.verifiedPill}>
                   <Ionicons name="checkmark-circle" size={14} color="#2E7D32" style={styles.verifiedPillIcon} />
                   <Text style={styles.verifiedPillText}>Verified</Text>
@@ -352,13 +468,15 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
           <AuthInput
             label="Password"
             iconName="lock-closed-outline"
-            placeholder="At least 6 characters"
+            placeholder="Enter password"
             value={password}
             onChangeText={text => {
               setPassword(text);
               if (error) clearError();
+              if (signupError) setSignupError(null);
               if (validationError) setValidationError(null);
             }}
+            editable={!isFlowBusy && !isSignupComplete}
             secureTextEntry
           />
 
@@ -366,18 +484,20 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
           <AuthInput
             label="Confirm Password"
             iconName="shield-checkmark-outline"
-            placeholder="Re-enter your password"
+            placeholder="Enter confirm password"
             value={confirmPassword}
             onChangeText={text => {
               setConfirmPassword(text);
               if (error) clearError();
+              if (signupError) setSignupError(null);
               if (validationError) setValidationError(null);
             }}
+            editable={!isFlowBusy && !isSignupComplete}
             secureTextEntry
-            error={validationError || error || undefined}
+            error={validationError || error || signupError || undefined}
           />
 
-          {/* Verification Status & Trigger Section */}
+          {/* Verification Progress & Automated Account Creation Section */}
           {!isVerified ? (
             <View
               style={[
@@ -390,82 +510,147 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
               ]}
             >
               <View style={styles.promptLeft}>
-                <Ionicons name="shield-outline" size={20} color={colors.primary} style={styles.promptIcon} />
+                <Ionicons name="shield-checkmark-outline" size={20} color={colors.primary} style={styles.promptIcon} />
                 <View style={styles.flexOne}>
                   <Text style={[styles.promptTitle, { color: colors.textPrimary }]}>
-                    Account Verification Required
+                    {isVerifyingOtp ? 'Verifying...' : 'Email & Mobile Verification'}
                   </Text>
                   <Text style={[styles.promptDesc, { color: colors.textSecondary }]}>
-                    Verify Email & WhatsApp via OTP to enable account creation.
+                    Verify your email and WhatsApp OTPs to create your account automatically.
                   </Text>
                 </View>
               </View>
 
-              <TouchableOpacity
-                style={[
-                  styles.verifyBtn,
-                  {
-                    backgroundColor: isFormComplete ? colors.primary : colors.surfaceVariant,
-                    borderRadius: borderRadius.sm,
-                  },
-                ]}
-                onPress={handleInitiateVerification}
-                disabled={!isFormComplete || isSendingOtp}
-                activeOpacity={0.8}
-              >
-                {isSendingOtp ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <View style={styles.verifyBtnContent}>
-                    <Text
-                      style={[
-                        styles.verifyBtnText,
-                        isFormComplete ? styles.whiteText : { color: colors.textTertiary },
-                      ]}
-                    >
-                      Verify Account
-                    </Text>
-                    <Ionicons
-                      name="arrow-forward"
-                      size={14}
-                      color={isFormComplete ? '#FFFFFF' : colors.textTertiary}
-                      style={styles.verifyArrowIcon}
-                    />
-                  </View>
-                )}
-              </TouchableOpacity>
+              <View style={styles.statusChipsRow}>
+                <View
+                  style={[
+                    styles.statusChip,
+                    isEmailVerified ? styles.statusChipVerified : { backgroundColor: colors.surface, borderColor: colors.border },
+                  ]}
+                >
+                  <Ionicons
+                    name={isEmailVerified ? 'checkmark-circle' : 'mail-outline'}
+                    size={13}
+                    color={isEmailVerified ? '#2E7D32' : colors.textSecondary}
+                    style={styles.verifiedPillIcon}
+                  />
+                  <Text
+                    style={[
+                      styles.statusChipText,
+                      isEmailVerified ? styles.statusChipTextVerified : { color: colors.textSecondary },
+                    ]}
+                  >
+                    {isEmailVerified ? 'Email Verified' : 'Email Pending'}
+                  </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.statusChip,
+                    isMobileVerified ? styles.statusChipVerified : { backgroundColor: colors.surface, borderColor: colors.border },
+                  ]}
+                >
+                  <Ionicons
+                    name={isMobileVerified ? 'checkmark-circle' : 'logo-whatsapp'}
+                    size={13}
+                    color={isMobileVerified ? '#2E7D32' : '#25D366'}
+                    style={styles.verifiedPillIcon}
+                  />
+                  <Text
+                    style={[
+                      styles.statusChipText,
+                      isMobileVerified ? styles.statusChipTextVerified : { color: colors.textSecondary },
+                    ]}
+                  >
+                    {isMobileVerified ? 'Mobile Verified' : 'Mobile Pending'}
+                  </Text>
+                </View>
+              </View>
             </View>
           ) : (
             <View
               style={[
                 styles.verifiedBanner,
+                signupStatus === 'error' && styles.verifiedBannerError,
                 {
                   borderRadius: borderRadius.md,
                 },
               ]}
             >
-              <Ionicons name="checkmark-done-circle" size={22} color="#2E7D32" style={styles.verifiedBannerIcon} />
+              <Ionicons
+                name={
+                  signupStatus === 'error'
+                    ? 'alert-circle'
+                    : signupStatus === 'success'
+                    ? 'checkmark-circle'
+                    : 'checkmark-done-circle'
+                }
+                size={22}
+                color={signupStatus === 'error' ? colors.error : '#2E7D32'}
+                style={styles.verifiedBannerIcon}
+              />
               <View style={styles.flexOne}>
-                <Text style={styles.verifiedBannerTitle}>Account Verified Successfully</Text>
-                <Text style={styles.verifiedBannerDesc}>
-                  Email & Mobile confirmed. You can now create your LBFresh account below.
+                <Text
+                  style={[
+                    styles.verifiedBannerTitle,
+                    signupStatus === 'error' && { color: colors.error },
+                  ]}
+                >
+                  {signupStatus === 'success'
+                    ? 'Account Created Successfully!'
+                    : signupStatus === 'creating'
+                    ? 'Both Contacts Verified — Creating Account'
+                    : signupStatus === 'error'
+                    ? 'Both Contacts Verified — Retry Needed'
+                    : 'Both Contacts Verified'}
+                </Text>
+                <Text
+                  style={[
+                    styles.verifiedBannerDesc,
+                    signupStatus === 'error' && { color: colors.textSecondary },
+                  ]}
+                >
+                  {signupStatus === 'success'
+                    ? 'Your LBFresh account is ready. Signing you in now...'
+                    : signupStatus === 'creating'
+                    ? 'Email & Mobile verified. Setting up your LBFresh account automatically...'
+                    : signupStatus === 'error'
+                    ? error || signupError || 'Could not complete registration. Tap Retry below without re-verifying OTP.'
+                    : 'Email & Mobile confirmed.'}
                 </Text>
               </View>
             </View>
           )}
 
-          {/* Final Registration Button: Active ONLY after verification */}
+          {/* Single Action / Automated Status Button — No extra Create Account click required */}
           <View style={styles.registerButtonContainer}>
-            <AuthButton
-              title="Create LBFresh Account"
-              loading={isLoading}
-              disabled={!isVerified || !isFormComplete}
-              onPress={handleRegister}
-            />
-            {!isVerified && isFormComplete && (
-              <Text style={[styles.hintText, { color: colors.textTertiary }]}>
-                Please click "Verify Account" above to enable this button
-              </Text>
+            {!isVerified ? (
+              <AuthButton
+                title="Sign Up"
+                loading={isSendingOtp || isVerifyingOtp}
+                loadingTitle={isVerifyingOtp ? 'Verifying...' : 'Sending Verification Codes...'}
+                disabled={!isFormComplete || isFlowBusy}
+                onPress={handleInitiateVerification}
+              />
+            ) : signupStatus === 'error' ? (
+              <AuthButton
+                title="Retry Account Creation"
+                loading={isCreatingAccount}
+                loadingTitle="Creating Your Account..."
+                disabled={!isFormComplete || isCreatingAccount}
+                onPress={() => executeAutoRegistration()}
+              />
+            ) : (
+              <AuthButton
+                title={
+                  isSignupComplete
+                    ? 'Account Created Successfully!'
+                    : 'Creating Your Account...'
+                }
+                loading={isCreatingAccount || (isVerified && !isSignupComplete)}
+                loadingTitle="Creating Your Account..."
+                disabled
+              />
             )}
           </View>
         </View>
@@ -475,8 +660,17 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
             <Text style={[styles.footerText, { color: colors.textSecondary }]}>
               Already have an account?
             </Text>
-            <TouchableOpacity onPress={onNavigateToLogin}>
-              <Text style={[styles.footerLink, { color: colors.primary }]}>
+            <TouchableOpacity
+              onPress={onNavigateToLogin}
+              disabled={isCreatingAccount || isVerifyingOtp}
+            >
+              <Text
+                style={[
+                  styles.footerLink,
+                  (isCreatingAccount || isVerifyingOtp) && styles.disabledControlOpacity,
+                  { color: colors.primary },
+                ]}
+              >
                 Sign In
               </Text>
             </TouchableOpacity>
@@ -490,7 +684,11 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
         email={email}
         phone={phone}
         isLoading={isVerifyingOtp}
-        onClose={() => setShowOtpModal(false)}
+        onClose={() => {
+          if (!isVerifyingOtp && !isCreatingAccount) {
+            setShowOtpModal(false);
+          }
+        }}
         onVerify={handleVerifyOtp}
         onResendOtp={handleResendOtp}
       />
@@ -657,22 +855,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
   },
-  verifyBtn: {
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-    alignSelf: 'flex-end',
-    paddingHorizontal: 16,
-  },
-  verifyBtnContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  verifyBtnText: {
-    fontSize: 13,
-    fontWeight: '800',
-  },
   verifiedBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -689,17 +871,42 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   verifiedBannerDesc: {
-    fontSize: 11,
-    lineHeight: 15,
+    fontSize: 11.5,
+    lineHeight: 16,
     color: '#388E3C',
   },
   registerButtonContainer: {
     marginTop: 4,
   },
-  hintText: {
-    fontSize: 11,
-    textAlign: 'center',
-    marginTop: 8,
-    fontWeight: '600',
+  statusChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  statusChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  statusChipVerified: {
+    backgroundColor: '#E8F5E9',
+    borderColor: '#A5D6A7',
+  },
+  statusChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  statusChipTextVerified: {
+    color: '#2E7D32',
+  },
+  verifiedBannerError: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FCA5A5',
+  },
+  disabledControlOpacity: {
+    opacity: 0.5,
   },
 });

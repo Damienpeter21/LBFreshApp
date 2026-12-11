@@ -140,7 +140,7 @@ export const OtpCodeInput: React.FC<OtpCodeInputProps> = ({
 const styles = StyleSheet.create({
   otpBoxesWrapper: {
     position: 'relative',
-    height: 50,
+    height: 44,
     justifyContent: 'center',
   },
   otpBoxesRow: {
@@ -151,8 +151,8 @@ const styles = StyleSheet.create({
   },
   otpDigitCell: {
     flex: 1,
-    height: 50,
-    borderRadius: 12,
+    height: 44,
+    borderRadius: 11,
     justifyContent: 'center',
     alignItems: 'center',
   },

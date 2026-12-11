@@ -217,7 +217,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
                   style={[styles.textInput, { color: colors.textPrimary }]}
                   value={name}
                   onChangeText={setName}
-                  placeholder="Enter your full name"
+                  placeholder="Enter full name"
                   placeholderTextColor={colors.textTertiary}
                   autoCapitalize="words"
                 />
@@ -249,7 +249,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
                   style={[styles.textInput, { color: colors.textPrimary }]}
                   value={phone}
                   onChangeText={setPhone}
-                  placeholder="Enter 10-digit mobile number"
+                  placeholder="Enter phone number"
                   placeholderTextColor={colors.textTertiary}
                   keyboardType="phone-pad"
                 />
@@ -281,7 +281,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
                   style={[styles.textInput, { color: colors.textSecondary }]}
                   value={email}
                   editable={false}
-                  placeholder="Email address"
+                  placeholder="Enter email address"
                   placeholderTextColor={colors.textTertiary}
                 />
                 <Ionicons
@@ -374,31 +374,32 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   inputGroup: {
-    marginBottom: 16,
+    marginBottom: 12,
   },
   inputLabel: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '700',
-    marginBottom: 6,
+    marginBottom: 5,
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    height: 48,
+    height: 42,
   },
   inputIcon: {
-    marginLeft: 12,
-    marginRight: 8,
+    marginLeft: 10,
+    marginRight: 7,
   },
   textInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '600',
     paddingVertical: 0,
-    paddingRight: 12,
+    paddingRight: 10,
+    includeFontPadding: false,
   },
   helperText: {
     fontSize: 11,
@@ -406,7 +407,7 @@ const styles = StyleSheet.create({
     marginLeft: 2,
   },
   saveButton: {
-    height: 50,
+    height: 42,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -417,7 +418,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   saveButtonText: {
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '800',
   },
   flexOne: {

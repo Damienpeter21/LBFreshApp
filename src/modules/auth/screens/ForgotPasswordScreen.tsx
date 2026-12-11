@@ -176,7 +176,7 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
             <AuthInput
               label="Email Address"
               iconName="mail-outline"
-              placeholder="name@example.com"
+              placeholder="Enter email address"
               inputRef={emailInputRef}
               value={email}
               onChangeText={text => {

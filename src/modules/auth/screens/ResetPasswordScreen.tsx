@@ -297,7 +297,7 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({
               <AuthInput
                 label="Confirm Password"
                 iconName="shield-checkmark-outline"
-                placeholder="Re-enter new password"
+                placeholder="Enter confirm password"
                 inputRef={confirmPasswordInputRef}
                 value={confirmPassword}
                 onChangeText={text => {

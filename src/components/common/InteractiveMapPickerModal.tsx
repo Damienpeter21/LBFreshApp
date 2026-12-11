@@ -881,10 +881,10 @@ const styles = StyleSheet.create({
   searchBarBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    paddingHorizontal: 10,
-    height: 52,
+    paddingHorizontal: 8,
+    height: 44,
     elevation: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
@@ -900,10 +900,11 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '500',
     paddingVertical: 0,
     paddingHorizontal: 6,
+    includeFontPadding: false,
   },
   clearBtn: {
     padding: 6,

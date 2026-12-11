@@ -1472,7 +1472,7 @@ export const OrderDetailsScreen: React.FC<OrderDetailsScreenProps> = ({
                             : '#CBD5E1',
                       },
                     ]}
-                    placeholder="Please tell us why you are cancelling..."
+                    placeholder="Enter your reason"
                     placeholderTextColor={colors.textSecondary}
                     value={customReasonText}
                     onChangeText={setCustomReasonText}
@@ -2074,11 +2074,12 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   customReasonInput: {
-    borderWidth: 1.5,
-    borderRadius: 12,
-    padding: 12,
+    borderWidth: 1.3,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     fontSize: 13.5,
-    minHeight: 76,
+    minHeight: 68,
     textAlignVertical: 'top',
   },
   inputCharCount: {

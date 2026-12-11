@@ -704,7 +704,7 @@ export const ProductDetailsScreen: React.FC<ProductDetailsScreenProps> = ({
                   borderRadius: borderRadius.md,
                 },
               ]}
-              placeholder="Write your review here... (e.g. fresh quality, great packaging)"
+              placeholder="Enter your review"
               placeholderTextColor={colors.inputPlaceholder}
               value={newReviewText}
               onChangeText={setNewReviewText}
@@ -1222,10 +1222,11 @@ const styles = StyleSheet.create({
   },
   reviewTextInput: {
     borderWidth: 1,
-    padding: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     fontSize: 13,
-    minHeight: 90,
-    marginBottom: 16,
+    minHeight: 74,
+    marginBottom: 14,
   },
   submitReviewBtn: {
     paddingVertical: 13,

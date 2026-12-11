@@ -14,6 +14,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -76,8 +77,15 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
   const { location, fetchLiveGpsDetailed, setManualLocation } = useLocation();
   const { addresses, addAddress, updateAddress, setDefaultAddress, selectAddress } = useAddress();
   const { showStatusModal } = useStatusModal();
+  const { width: windowWidth } = useWindowDimensions();
+  const isTablet = windowWidth >= 600;
 
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const phoneInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const flatNoInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const streetAreaInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const cityInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const pincodeInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const isEditing = Boolean(addressToEdit);
 
   const initialUseLiveLoc = !isEditing && location.isLiveGps;
@@ -1519,9 +1527,12 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                 />
                 <TextInput
                   style={[styles.inputField, { color: colors.textPrimary }]}
-                  placeholder="e.g. Ramesh Kumar"
+                  placeholder="Enter full name"
                   placeholderTextColor={colors.inputPlaceholder}
                   value={receiverName}
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onSubmitEditing={() => phoneInputRef.current?.focus()}
                   onFocus={() => setFocusedField('name')}
                   onBlur={() => setFocusedField(null)}
                   onChangeText={text => {
@@ -1559,11 +1570,15 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   <Text style={[styles.countryCodeText, { color: colors.textPrimary }]}>+91</Text>
                 </View>
                 <TextInput
+                  ref={phoneInputRef}
                   style={[styles.inputField, styles.phoneInputField, { color: colors.textPrimary }]}
-                  placeholder="98400 12345"
+                  placeholder="Enter 10-digit mobile number"
                   placeholderTextColor={colors.inputPlaceholder}
                   keyboardType="number-pad"
                   maxLength={10}
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onSubmitEditing={() => flatNoInputRef.current?.focus()}
                   value={receiverPhone}
                   onFocus={() => setFocusedField('phone')}
                   onBlur={() => setFocusedField(null)}
@@ -1588,22 +1603,186 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
               <View style={[styles.sectionIconCircle, { backgroundColor: `${colors.primary}12` }]}>
                 <Ionicons name="home" size={15} color={colors.primary} />
               </View>
-              <Text style={[styles.sectionHeading, { color: colors.textPrimary }]}>
-                Address Details
-              </Text>
+              <View style={styles.flexOne}>
+                <Text style={[styles.sectionHeading, { color: colors.textPrimary }]}>
+                  Address Details
+                </Text>
+                <Text style={[styles.sectionSubheading, { color: colors.textTertiary }]}>
+                  Add door number & verify street location
+                </Text>
+              </View>
             </View>
 
-            {/* Pincode & City 2-Column Row */}
-            <View style={styles.twoColRow}>
-              <View style={[styles.inputGroup, styles.halfFieldLeft]}>
+            {/* 1. House / Flat / Building No. */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+                House / Flat / Building No. <Text style={{ color: colors.error }}>*</Text>
+              </Text>
+              <View
+                style={[
+                  styles.inputContainer,
+                  focusedField === 'flatNo' && styles.inputContainerFocused,
+                  {
+                    backgroundColor: focusedField === 'flatNo' ? colors.surface : colors.surfaceVariant,
+                    borderColor: errors.flatNo
+                      ? colors.error
+                      : focusedField === 'flatNo'
+                      ? colors.primary
+                      : colors.border,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="home-outline"
+                  size={17}
+                  color={focusedField === 'flatNo' ? colors.primary : colors.textTertiary}
+                  style={styles.fieldLeadingIcon}
+                />
+                <TextInput
+                  ref={flatNoInputRef}
+                  style={[styles.inputField, { color: colors.textPrimary }]}
+                  placeholder="Enter house, flat or building no."
+                  placeholderTextColor={colors.inputPlaceholder}
+                  value={flatNo}
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onSubmitEditing={() => streetAreaInputRef.current?.focus()}
+                  onFocus={() => setFocusedField('flatNo')}
+                  onBlur={handleManualLocationBlur}
+                  onChangeText={text => {
+                    manualEditDirtyRef.current = true;
+                    forwardGeocodeSeqRef.current += 1;
+                    setGeocodeFailed(false);
+                    setFlatNo(text);
+                    clearAddressFieldErrors('flatNo');
+                  }}
+                />
+              </View>
+              {errors.flatNo ? (
+                <Text style={[styles.errorText, { color: colors.error }]}>
+                  {errors.flatNo}
+                </Text>
+              ) : null}
+            </View>
+
+            {/* 2. Road Name, Area, Street */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+                Road Name, Area, Street <Text style={{ color: colors.error }}>*</Text>
+              </Text>
+              <View
+                style={[
+                  styles.inputContainer,
+                  styles.multilineInputContainer,
+                  focusedField === 'streetArea' && styles.inputContainerFocused,
+                  {
+                    backgroundColor: focusedField === 'streetArea' ? colors.surface : colors.surfaceVariant,
+                    borderColor: errors.streetArea
+                      ? colors.error
+                      : focusedField === 'streetArea'
+                      ? colors.primary
+                      : colors.border,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="navigate-outline"
+                  size={17}
+                  color={focusedField === 'streetArea' ? colors.primary : colors.textTertiary}
+                  style={[styles.fieldLeadingIcon, styles.multilineLeadingIcon]}
+                />
+                <TextInput
+                  ref={streetAreaInputRef}
+                  style={[styles.inputField, styles.multilineInputField, { color: colors.textPrimary }]}
+                  placeholder="Enter road name, area, street"
+                  placeholderTextColor={colors.inputPlaceholder}
+                  value={streetArea}
+                  multiline
+                  numberOfLines={2}
+                  returnKeyType="next"
+                  blurOnSubmit
+                  onSubmitEditing={() => cityInputRef.current?.focus()}
+                  onFocus={() => setFocusedField('streetArea')}
+                  onBlur={handleManualLocationBlur}
+                  onChangeText={text => {
+                    manualEditDirtyRef.current = true;
+                    forwardGeocodeSeqRef.current += 1;
+                    setGeocodeFailed(false);
+                    setStreetArea(text);
+                    clearAddressFieldErrors('streetArea');
+                  }}
+                />
+              </View>
+              {errors.streetArea ? (
+                <Text style={[styles.errorText, { color: colors.error }]}>
+                  {errors.streetArea}
+                </Text>
+              ) : null}
+            </View>
+
+            {/* 3. City / District & Pincode (Stacked full-width on mobile, 2-column on tablet) */}
+            <View style={isTablet ? [styles.twoColRow, styles.addressTwoColRow] : styles.stackedCol}>
+              <View style={[styles.inputGroup, isTablet && styles.cityCol]}>
+                <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+                  City / District <Text style={{ color: colors.error }}>*</Text>
+                </Text>
+                <View
+                  style={[
+                    styles.inputContainer,
+                    focusedField === 'city' && styles.inputContainerFocused,
+                    {
+                      backgroundColor: focusedField === 'city' ? colors.surface : colors.surfaceVariant,
+                      borderColor: errors.city
+                        ? colors.error
+                        : focusedField === 'city'
+                        ? colors.primary
+                        : colors.border,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="business-outline"
+                    size={17}
+                    color={focusedField === 'city' ? colors.primary : colors.textTertiary}
+                    style={styles.fieldLeadingIcon}
+                  />
+                  <TextInput
+                    ref={cityInputRef}
+                    style={[styles.inputField, { color: colors.textPrimary }]}
+                    placeholder="Enter city / district"
+                    placeholderTextColor={colors.inputPlaceholder}
+                    value={city}
+                    returnKeyType="next"
+                    blurOnSubmit={false}
+                    onSubmitEditing={() => pincodeInputRef.current?.focus()}
+                    onFocus={() => setFocusedField('city')}
+                    onBlur={handleManualLocationBlur}
+                    onChangeText={text => {
+                      manualEditDirtyRef.current = true;
+                      forwardGeocodeSeqRef.current += 1;
+                      setGeocodeFailed(false);
+                      setCity(text);
+                      clearAddressFieldErrors('city');
+                    }}
+                  />
+                </View>
+                {errors.city ? (
+                  <Text style={[styles.errorText, { color: colors.error }]}>
+                    {errors.city}
+                  </Text>
+                ) : null}
+              </View>
+
+              <View style={[styles.inputGroup, isTablet && styles.pincodeCol]}>
                 <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
                   Pincode <Text style={{ color: colors.error }}>*</Text>
                 </Text>
                 <View
                   style={[
                     styles.inputContainer,
+                    focusedField === 'pincode' && styles.inputContainerFocused,
                     {
-                      backgroundColor: colors.surfaceVariant,
+                      backgroundColor: focusedField === 'pincode' ? colors.surface : colors.surfaceVariant,
                       borderColor: errors.pincode
                         ? colors.error
                         : focusedField === 'pincode'
@@ -1619,11 +1798,13 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                     style={styles.fieldLeadingIcon}
                   />
                   <TextInput
+                    ref={pincodeInputRef}
                     style={[styles.inputField, { color: colors.textPrimary }]}
-                    placeholder="600002"
+                    placeholder="Enter pincode"
                     placeholderTextColor={colors.inputPlaceholder}
                     keyboardType="number-pad"
                     maxLength={6}
+                    returnKeyType="done"
                     value={pincode}
                     onFocus={() => setFocusedField('pincode')}
                     onBlur={handleManualLocationBlur}
@@ -1643,91 +1824,17 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   </Text>
                 ) : null}
               </View>
-
-              <View style={[styles.inputGroup, styles.halfFieldRight]}>
-                <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                  City / District <Text style={{ color: colors.error }}>*</Text>
-                </Text>
-                <View
-                  style={[
-                    styles.inputContainer,
-                    {
-                      backgroundColor: colors.surfaceVariant,
-                      borderColor: errors.city
-                        ? colors.error
-                        : focusedField === 'city'
-                        ? colors.primary
-                        : colors.border,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name="business-outline"
-                    size={17}
-                    color={focusedField === 'city' ? colors.primary : colors.textTertiary}
-                    style={styles.fieldLeadingIcon}
-                  />
-                  <TextInput
-                    style={[styles.inputField, { color: colors.textPrimary }]}
-                    placeholder="Chennai"
-                    placeholderTextColor={colors.inputPlaceholder}
-                    value={city}
-                    onFocus={() => setFocusedField('city')}
-                    onBlur={handleManualLocationBlur}
-                    onChangeText={text => {
-                      manualEditDirtyRef.current = true;
-                      forwardGeocodeSeqRef.current += 1;
-                      setGeocodeFailed(false);
-                      setCity(text);
-                      clearAddressFieldErrors('city');
-                    }}
-                  />
-                </View>
-                {errors.city ? (
-                  <Text style={[styles.errorText, { color: colors.error }]}>
-                    {errors.city}
-                  </Text>
-                ) : null}
-              </View>
             </View>
 
-            {/* Country & State */}
-            <View style={styles.twoColRow}>
-              <View style={[styles.inputGroup, styles.halfFieldLeft]}>
-                <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                  Country <Text style={{ color: colors.error }}>*</Text>
-                </Text>
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => setShowCountryPicker(true)}
-                  style={[
-                    styles.inputContainer,
-                    styles.pickerInputContainer,
-                    {
-                      backgroundColor: colors.surfaceVariant,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <View style={styles.pickerContentRow}>
-                    <Ionicons
-                      name="globe-outline"
-                      size={17}
-                      color={colors.primary}
-                      style={styles.fieldLeadingIcon}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.inputField, styles.pickerTextPad, { color: colors.textPrimary }]}
-                    >
-                      {country || 'India'}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-down" size={16} color={colors.textTertiary} style={styles.gap12} />
-                </TouchableOpacity>
-              </View>
-
-              <View style={[styles.inputGroup, styles.halfFieldRight]}>
+            {/* 4. State & Country (Stacked full-width on mobile, 2-column on tablet) */}
+            <View style={isTablet ? [styles.twoColRow, styles.addressTwoColRow] : styles.stackedCol}>
+              <View
+                style={[
+                  styles.inputGroup,
+                  isTablet && styles.flexOne,
+                  isTablet && styles.lastRowInputGroup,
+                ]}
+              >
                 <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
                   State <Text style={{ color: colors.error }}>*</Text>
                 </Text>
@@ -1753,17 +1860,16 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                     <Text
                       numberOfLines={1}
                       style={[
-                        styles.inputField,
-                        styles.pickerTextPad,
+                        styles.pickerValueText,
                         {
                           color: state ? colors.textPrimary : colors.inputPlaceholder,
                         },
                       ]}
                     >
-                      {state || 'Select State'}
+                      {state || 'Select state'}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-down" size={16} color={colors.textTertiary} style={styles.gap12} />
+                  <Ionicons name="chevron-down" size={16} color={colors.textTertiary} />
                 </TouchableOpacity>
                 {errors.state ? (
                   <Text style={[styles.errorText, { color: colors.error }]}>
@@ -1771,100 +1877,46 @@ export const AddressFormScreen: React.FC<AddressFormScreenProps> = ({
                   </Text>
                 ) : null}
               </View>
-            </View>
 
-            {/* House No / Building Name */}
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                House No., Building Name, Floor, Flat <Text style={{ color: colors.error }}>*</Text>
-              </Text>
               <View
                 style={[
-                  styles.inputContainer,
-                  {
-                    backgroundColor: colors.surfaceVariant,
-                    borderColor: errors.flatNo
-                      ? colors.error
-                      : focusedField === 'flatNo'
-                      ? colors.primary
-                      : colors.border,
-                  },
+                  styles.inputGroup,
+                  isTablet && styles.flexOne,
+                  styles.lastRowInputGroup,
                 ]}
               >
-                <Ionicons
-                  name="home-outline"
-                  size={17}
-                  color={focusedField === 'flatNo' ? colors.primary : colors.textTertiary}
-                  style={styles.fieldLeadingIcon}
-                />
-                <TextInput
-                  style={[styles.inputField, { color: colors.textPrimary }]}
-                  placeholder="e.g. Door No. 4B, Emerald Flats"
-                  placeholderTextColor={colors.inputPlaceholder}
-                  value={flatNo}
-                  onFocus={() => setFocusedField('flatNo')}
-                  onBlur={handleManualLocationBlur}
-                  onChangeText={text => {
-                    manualEditDirtyRef.current = true;
-                    forwardGeocodeSeqRef.current += 1;
-                    setGeocodeFailed(false);
-                    setFlatNo(text);
-                    clearAddressFieldErrors('flatNo');
-                  }}
-                />
-              </View>
-              {errors.flatNo ? (
-                <Text style={[styles.errorText, { color: colors.error }]}>
-                  {errors.flatNo}
+                <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+                  Country <Text style={{ color: colors.error }}>*</Text>
                 </Text>
-              ) : null}
-            </View>
-
-            {/* Road Name / Area / Colony */}
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-                Road Name, Area, Colony, Street <Text style={{ color: colors.error }}>*</Text>
-              </Text>
-              <View
-                style={[
-                  styles.inputContainer,
-                  {
-                    backgroundColor: colors.surfaceVariant,
-                    borderColor: errors.streetArea
-                      ? colors.error
-                      : focusedField === 'streetArea'
-                      ? colors.primary
-                      : colors.border,
-                  },
-                ]}
-              >
-                <Ionicons
-                  name="navigate-outline"
-                  size={17}
-                  color={focusedField === 'streetArea' ? colors.primary : colors.textTertiary}
-                  style={styles.fieldLeadingIcon}
-                />
-                <TextInput
-                  style={[styles.inputField, { color: colors.textPrimary }]}
-                  placeholder="e.g. 1st Main Road, Anna Nagar West"
-                  placeholderTextColor={colors.inputPlaceholder}
-                  value={streetArea}
-                  onFocus={() => setFocusedField('streetArea')}
-                  onBlur={handleManualLocationBlur}
-                  onChangeText={text => {
-                    manualEditDirtyRef.current = true;
-                    forwardGeocodeSeqRef.current += 1;
-                    setGeocodeFailed(false);
-                    setStreetArea(text);
-                    clearAddressFieldErrors('streetArea');
-                  }}
-                />
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => setShowCountryPicker(true)}
+                  style={[
+                    styles.inputContainer,
+                    styles.pickerInputContainer,
+                    {
+                      backgroundColor: colors.surfaceVariant,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.pickerContentRow}>
+                    <Ionicons
+                      name="globe-outline"
+                      size={17}
+                      color={colors.primary}
+                      style={styles.fieldLeadingIcon}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.pickerValueText, { color: colors.textPrimary }]}
+                    >
+                      {country || 'India'}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-down" size={16} color={colors.textTertiary} />
+                </TouchableOpacity>
               </View>
-              {errors.streetArea ? (
-                <Text style={[styles.errorText, { color: colors.error }]}>
-                  {errors.streetArea}
-                </Text>
-              ) : null}
             </View>
           </View>
 
@@ -2220,6 +2272,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 12,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
   },
   mapCard: {
     borderRadius: 16,
@@ -2553,38 +2608,77 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.2,
   },
+  sectionSubheading: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    marginTop: 1,
+  },
   twoColRow: {
     flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  stackedCol: {
+    flexDirection: 'column',
+  },
+  addressTwoColRow: {
+    gap: 12,
+  },
+  cityCol: {
+    flex: 1.2,
+  },
+  pincodeCol: {
+    flex: 0.85,
+  },
+  lastRowInputGroup: {
+    marginBottom: 2,
   },
   inputGroup: {
-    marginBottom: 12,
+    marginBottom: 10,
   },
   inputLabel: {
     fontSize: 12,
     fontWeight: '700',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 42,
     borderWidth: 1,
     borderRadius: 10,
     overflow: 'hidden',
   },
+  inputContainerFocused: {
+    borderWidth: 1.5,
+  },
+  multilineInputContainer: {
+    alignItems: 'flex-start',
+    paddingVertical: 0,
+  },
   fieldLeadingIcon: {
-    paddingLeft: 12,
-    paddingRight: 4,
+    paddingLeft: 10,
+    paddingRight: 2,
+  },
+  multilineLeadingIcon: {
+    paddingTop: 11,
   },
   inputField: {
     flex: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 10.5,
+    paddingHorizontal: 8,
+    paddingVertical: Platform.OS === 'ios' ? 9 : 7,
     fontSize: 13.5,
     fontWeight: '500',
+    includeFontPadding: false,
+  },
+  multilineInputField: {
+    minHeight: 54,
+    paddingTop: Platform.OS === 'ios' ? 9 : 8,
+    paddingBottom: 8,
+    textAlignVertical: 'top',
   },
   countryCodeBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 10.5,
+    paddingHorizontal: 10,
+    alignSelf: 'stretch',
     borderRightWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
@@ -2650,7 +2744,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 14,
+    height: 42,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.2,
@@ -2658,8 +2752,8 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   saveButtonText: {
-    fontSize: 15,
-    fontWeight: '900',
+    fontSize: 14.5,
+    fontWeight: '800',
     letterSpacing: 0.2,
   },
   pickerModalOverlay: {
@@ -2695,16 +2789,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
     borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: Platform.OS === 'ios' ? 10 : 4,
-    marginTop: 12,
-    marginBottom: 10,
+    paddingHorizontal: 10,
+    height: 42,
+    marginTop: 10,
+    marginBottom: 8,
   },
   pickerSearchInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '500',
-    paddingVertical: 4,
+    paddingVertical: 0,
+    includeFontPadding: false,
   },
   pickerLoadingBox: {
     paddingVertical: 36,
@@ -2765,7 +2860,7 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
   },
   phoneInputField: {
-    paddingLeft: 10,
+    paddingLeft: 8,
   },
   formCardSpaced: {
     marginTop: 14,
@@ -2780,9 +2875,13 @@ const styles = StyleSheet.create({
   },
   pickerInputContainer: {
     justifyContent: 'space-between',
+    paddingRight: 10,
   },
-  pickerTextPad: {
-    paddingTop: Platform.OS === 'ios' ? 0 : 2,
+  pickerValueText: {
+    flex: 1,
+    paddingHorizontal: 8,
+    fontSize: 13.5,
+    fontWeight: '500',
   },
   typeChipLabelSelected: {
     fontWeight: '800',

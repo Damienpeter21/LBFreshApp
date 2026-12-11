@@ -150,7 +150,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <AuthInput
             label="Email Address"
             iconName="mail-outline"
-            placeholder="name@example.com"
+            placeholder="Enter email address"
             inputRef={emailInputRef}
             value={email}
             onChangeText={text => {
@@ -168,7 +168,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <AuthInput
             label="Password"
             iconName="lock-closed-outline"
-            placeholder="Enter your password"
+            placeholder="Enter password"
             inputRef={passwordInputRef}
             value={password}
             onChangeText={text => {

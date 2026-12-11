@@ -321,7 +321,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                           style={styles.inputIcon}
                         />
                         <TextInput
-                          placeholder="your.email@gmail.com"
+                          placeholder="Enter email address"
                           placeholderTextColor={isDark ? '#5F6368' : '#80868B'}
                           value={customEmail}
                           onChangeText={text => {
@@ -351,7 +351,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                           style={styles.inputIcon}
                         />
                         <TextInput
-                          placeholder="Enter your password"
+                          placeholder="Enter password"
                           placeholderTextColor={isDark ? '#5F6368' : '#80868B'}
                           value={customPassword}
                           onChangeText={text => {
@@ -390,7 +390,7 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
                           style={styles.inputIcon}
                         />
                         <TextInput
-                          placeholder="Your Name (optional)"
+                          placeholder="Enter name (optional)"
                           placeholderTextColor={isDark ? '#5F6368' : '#80868B'}
                           value={customName}
                           onChangeText={setCustomName}
@@ -610,15 +610,16 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     paddingHorizontal: 10,
-    height: 44,
+    height: 42,
   },
   inputIcon: {
-    marginRight: 8,
+    marginRight: 7,
   },
   textInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 13.5,
     paddingVertical: 0,
+    includeFontPadding: false,
   },
   errorText: {
     color: '#D93025',

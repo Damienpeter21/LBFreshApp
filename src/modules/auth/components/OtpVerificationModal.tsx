@@ -673,7 +673,7 @@ const styles = StyleSheet.create({
     marginLeft: 6,
   },
   validateButton: {
-    height: 50,
+    height: 44,
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#000',
@@ -688,7 +688,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   validateButtonText: {
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '800',
     letterSpacing: 0.25,
   },

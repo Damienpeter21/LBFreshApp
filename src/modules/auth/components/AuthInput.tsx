@@ -121,46 +121,47 @@ export const AuthInput: React.FC<AuthInputProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    marginBottom: 14,
+    marginBottom: 11,
   },
   label: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
-    marginBottom: 6,
-    letterSpacing: 0.2,
+    marginBottom: 5,
+    letterSpacing: 0.15,
   },
   inputWrapper: {
-    height: 52,
-    borderWidth: 1.5,
+    height: 44,
+    borderWidth: 1.3,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
+    paddingHorizontal: 11,
   },
   leadingIcon: {
-    marginRight: 10,
+    marginRight: 8,
   },
   prefixContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginRight: 8,
+    marginRight: 6,
   },
   prefixText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
-    marginRight: 8,
+    marginRight: 6,
   },
   prefixDivider: {
     width: 1,
-    height: 18,
+    height: 16,
   },
   input: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '500',
     paddingVertical: 0,
+    includeFontPadding: false,
   },
   eyeButton: {
-    padding: 6,
+    padding: 4,
   },
   errorRow: {
     flexDirection: 'row',
