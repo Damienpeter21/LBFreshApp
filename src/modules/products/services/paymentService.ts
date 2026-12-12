@@ -44,6 +44,75 @@ const toBase64 = (input: string): string => {
   return output;
 };
 
+export type GatewayPaymentStatus =
+  | 'initiated'
+  | 'pending'
+  | 'authorized'
+  | 'captured'
+  | 'failed'
+  | 'cancelled'
+  | 'expired'
+  | 'unknown';
+
+export type OdooProcessingStatus =
+  | 'pending'
+  | 'processing'
+  | 'reconciliation_pending'
+  | 'reconciled'
+  | 'failed';
+
+export type PaymentErrorCategory =
+  | 'network'
+  | 'validation'
+  | 'duplicate'
+  | 'auth'
+  | 'odoo_processing'
+  | 'gateway_uncaptured'
+  | 'cancelled';
+
+export interface OdooPaymentProcessResult {
+  success: boolean;
+  status: GatewayPaymentStatus;
+  processing_status: OdooProcessingStatus;
+  already_processed?: boolean;
+  order_id?: number;
+  payment_id?: string;
+  transaction_id?: number;
+  invoice_id?: number;
+  invoice_number?: string;
+  payment_state?: string;
+  error_category?: PaymentErrorCategory;
+  retryable?: boolean;
+  message: string;
+}
+
+export interface RazorpayVerificationExpectations {
+  expectedAmountRupees?: number;
+  expectedCurrency?: string;
+  expectedRazorpayOrderId?: string | null;
+}
+
+export interface RazorpayPaymentVerificationResult {
+  success: boolean;
+  status: GatewayPaymentStatus;
+  amountPaise?: number;
+  currency?: string;
+  razorpayOrderId?: string;
+  uncertain?: boolean;
+  errorCategory?: PaymentErrorCategory;
+  error?: string;
+  payment?: any;
+}
+
+export interface RazorpayOrderPaymentsCheckResult {
+  checked: boolean;
+  capturedPayment?: any;
+  authorizedPayment?: any;
+  failedPayment?: any;
+  uncertain?: boolean;
+  error?: string;
+}
+
 export interface RazorpayCheckoutOptions {
   amount: number; // in Rupees, will be converted to paise
   orderId: string | number;
@@ -55,6 +124,7 @@ export interface RazorpayCheckoutOptions {
   method?: string;
   key?: string;
   secret?: string;
+  onRazorpayOrderCreated?: (razorpayOrderId: string) => void;
 }
 
 export interface RazorpayPaymentSuccessResult {
@@ -319,12 +389,12 @@ export class PaymentService {
 
   // ── 5C. Confirm Razorpay Payment to Odoo (Custom Controller) ─────────────
   /**
-   * Sends Razorpay payment status to the Odoo backend controller.
+   * Sends verified Razorpay payment data to the Odoo backend controller.
    * Endpoint: /api/v1/sale/process_razorpay_payment
    *
-   * Request body sent:
-   *   { order_id, journal_id: 6, razorpay_payment_id, razorpay_order_id,
-   *     razorpay_signature, payment_status: "success" | "failed" | "cancelled" }
+   * Returns a structured OdooPaymentProcessResult distinguishing gateway status,
+   * Odoo reconciliation status, error category, and safe retryability.
+   * Never returns null or silently swallows errors on successful captures.
    */
   static async processRazorpayPaymentToOdoo(payload: {
     orderId: number | string;
@@ -332,39 +402,146 @@ export class PaymentService {
     razorpayOrderId?: string | null;
     razorpaySignature?: string | null;
     paymentStatus?: 'success' | 'failed' | 'cancelled';
+    attemptId?: string;
+    expectedAmount?: number;
+    currency?: string;
     journalId?: number;
-  }): Promise<{
-    status: string;
-    already_processed?: boolean;
-    order_id?: number;
-    invoice_id?: number;
-    invoice_number?: string;
-    payment_state?: string;
-    message?: string;
-  } | null> {
+  }): Promise<OdooPaymentProcessResult> {
+    const numericOrderId = Number(payload.orderId);
+    const requestedStatus = payload.paymentStatus || 'success';
+    const fallbackGatewayStatus: GatewayPaymentStatus =
+      requestedStatus === 'success'
+        ? 'captured'
+        : requestedStatus === 'cancelled'
+          ? 'cancelled'
+          : 'failed';
+    debugger
     try {
-      debugger
-      console.log(payload);
-
       const response = await callOdooCustomApi('/api/v1/sale/process_razorpay_payment', {
-        order_id: Number(payload.orderId),
+        order_id: numericOrderId,
         journal_id: payload.journalId ?? 6, // 6 = Bank / Online Payment Journal
         razorpay_payment_id: payload.razorpayPaymentId || '',
         razorpay_order_id: payload.razorpayOrderId || '',
         razorpay_signature: payload.razorpaySignature || '',
-        payment_status: payload.paymentStatus,
+        payment_status: requestedStatus,
+        ...(payload.attemptId ? { attempt_id: payload.attemptId } : {}),
+        ...(payload.expectedAmount !== undefined ? { amount: Number(payload.expectedAmount) } : {}),
+        ...(payload.currency ? { currency: payload.currency } : {}),
       });
 
-      // callOdooCustomApi returns the full JSON-RPC response; extract .result
       const result = (response as any)?.result;
-      if (__DEV__) {
-        console.log('[PaymentService] processRazorpayPaymentToOdoo response:', result);
+      if (!result || typeof result !== 'object') {
+        return {
+          success: false,
+          status: fallbackGatewayStatus,
+          processing_status: requestedStatus === 'success' ? 'reconciliation_pending' : 'failed',
+          order_id: numericOrderId,
+          payment_id: payload.razorpayPaymentId || undefined,
+          error_category: 'odoo_processing',
+          retryable: true,
+          message: 'Server returned an empty payment response. Please retry order confirmation.',
+        };
       }
-      return result || null;
+
+      const rawStatus = String(result.status || '').toLowerCase();
+      const rawProcStatus = String(result.processing_status || '').toLowerCase();
+      const isDuplicate =
+        Boolean(result.already_processed) ||
+        rawStatus === 'duplicate' ||
+        rawStatus === 'already_processed';
+      const isExplicitSuccess =
+        result.success === true ||
+        rawStatus === 'success' ||
+        rawStatus === 'captured' ||
+        rawStatus === 'reconciled' ||
+        isDuplicate;
+      const isExplicitError = result.success === false || rawStatus === 'error' || rawStatus === 'failed';
+
+      if (requestedStatus === 'success') {
+        if (isExplicitSuccess && !isExplicitError) {
+          const processingStatus: OdooProcessingStatus =
+            rawProcStatus === 'reconciliation_pending'
+              ? 'reconciliation_pending'
+              : 'reconciled';
+          return {
+            success: processingStatus === 'reconciled',
+            status: 'captured',
+            processing_status: processingStatus,
+            already_processed: isDuplicate || undefined,
+            order_id: result.order_id ? Number(result.order_id) : numericOrderId,
+            payment_id: result.payment_id || payload.razorpayPaymentId || undefined,
+            transaction_id: result.transaction_id ? Number(result.transaction_id) : undefined,
+            invoice_id: result.invoice_id ? Number(result.invoice_id) : undefined,
+            invoice_number: result.invoice_number,
+            payment_state: result.payment_state,
+            message:
+              result.message ||
+              (processingStatus === 'reconciled'
+                ? 'Payment successfully processed and reconciled.'
+                : 'Payment captured; Odoo reconciliation is pending.'),
+          };
+        }
+
+        const errMsg = String(result.message || 'Backend payment reconciliation failed.');
+        const lowerErr = errMsg.toLowerCase();
+        const errorCategory: PaymentErrorCategory = lowerErr.includes('duplicate') || lowerErr.includes('already used')
+          ? 'duplicate'
+          : lowerErr.includes('signature') || lowerErr.includes('unauthorized') || lowerErr.includes('auth')
+            ? 'auth'
+            : lowerErr.includes('invalid') || lowerErr.includes('mismatch') || lowerErr.includes('amount')
+              ? 'validation'
+              : 'odoo_processing';
+
+        return {
+          success: false,
+          status: 'captured',
+          processing_status: 'reconciliation_pending',
+          order_id: numericOrderId,
+          payment_id: payload.razorpayPaymentId || undefined,
+          error_category: errorCategory,
+          retryable: errorCategory === 'odoo_processing',
+          message: errMsg,
+        };
+      }
+
+      // Failed or cancelled status audit response
+      return {
+        success: !isExplicitError,
+        status: fallbackGatewayStatus,
+        processing_status: 'failed',
+        order_id: result.order_id ? Number(result.order_id) : numericOrderId,
+        payment_id: payload.razorpayPaymentId || undefined,
+        message: result.message || `Payment ${fallbackGatewayStatus} recorded.`,
+      };
     } catch (err: any) {
-      console.warn('[PaymentService] processRazorpayPaymentToOdoo note:', err?.message || err);
-      // Non-blocking: return null so caller can fall back to existing flow
-      return null;
+      const rawMsg = String(err?.message || 'Backend payment communication failed.');
+      const lower = rawMsg.toLowerCase();
+      const isNetwork =
+        lower.includes('network') ||
+        lower.includes('timeout') ||
+        lower.includes('internet') ||
+        lower.includes('econn') ||
+        err?.code === 'ECONNABORTED';
+      const isAuth = lower.includes('access denied') || lower.includes('unauthorized') || err?.response?.status === 401;
+      const isValidation = err?.response?.status === 400 || lower.includes('invalid') || lower.includes('mismatch');
+      const errorCategory: PaymentErrorCategory = isNetwork
+        ? 'network'
+        : isAuth
+          ? 'auth'
+          : isValidation
+            ? 'validation'
+            : 'odoo_processing';
+
+      return {
+        success: false,
+        status: fallbackGatewayStatus,
+        processing_status: requestedStatus === 'success' ? 'reconciliation_pending' : 'failed',
+        order_id: numericOrderId,
+        payment_id: payload.razorpayPaymentId || undefined,
+        error_category: errorCategory,
+        retryable: isNetwork || errorCategory === 'odoo_processing',
+        message: rawMsg,
+      };
     }
   }
 
@@ -377,7 +554,7 @@ export class PaymentService {
     razorpayOrderId?: string | null;
     razorpaySignature?: string | null;
     paymentStatus?: 'success' | 'failed' | 'cancelled';
-  }): Promise<any> {
+  }): Promise<OdooPaymentProcessResult> {
     return PaymentService.processRazorpayPaymentToOdoo(payload);
   }
 
@@ -495,14 +672,126 @@ export class PaymentService {
   }
 
   /**
+   * Fetches payments associated with a Razorpay order to recover uncertain checkout outcomes
+   * (e.g. SDK timeout, network drop, or sheet dismissal after UPI authorization/capture).
+   */
+  static async fetchRazorpayOrderPayments(
+    razorpayOrderId: string,
+    key?: string,
+    secret?: string,
+    expectations?: RazorpayVerificationExpectations,
+  ): Promise<RazorpayOrderPaymentsCheckResult> {
+    if (!razorpayOrderId) {
+      return { checked: false, uncertain: true, error: 'Missing Razorpay order ID.' };
+    }
+
+    let k = key;
+    let s = secret;
+    if (!k || !s) {
+      try {
+        const liveCfg = await PaymentService.fetchRazorpayConfig();
+        k = k || liveCfg.keyId;
+        s = s || liveCfg.keySecret;
+      } catch {
+        return {
+          checked: false,
+          uncertain: true,
+          error: 'Could not load payment gateway configuration to check order status.',
+        };
+      }
+    }
+
+    if (!k || !s) {
+      return {
+        checked: false,
+        uncertain: true,
+        error: 'Payment gateway verification credentials are unavailable.',
+      };
+    }
+
+    try {
+      const authHeader = `Basic ${toBase64(`${k}:${s}`)}`;
+      const res = await axios.get(
+        `https://api.razorpay.com/v1/orders/${razorpayOrderId}/payments`,
+        {
+          headers: {
+            Authorization: authHeader,
+            'Content-Type': 'application/json',
+          },
+          timeout: 6000,
+          skipAuth: true,
+        },
+      );
+
+      const items: any[] = Array.isArray(res?.data?.items) ? res.data.items : [];
+      const expectedPaise =
+        expectations?.expectedAmountRupees !== undefined
+          ? Math.round(Number(expectations.expectedAmountRupees) * 100)
+          : undefined;
+      const expectedCurrency = (
+        expectations?.expectedCurrency ||
+        RAZORPAY_SETTINGS.currency ||
+        'INR'
+      ).toUpperCase();
+
+      const matchesAmountAndCurrency = (p: any) => {
+        if (expectedPaise !== undefined && Number(p.amount) !== expectedPaise) {
+          return false;
+        }
+        if (
+          p.currency &&
+          String(p.currency).toUpperCase() !== expectedCurrency
+        ) {
+          return false;
+        }
+        return true;
+      };
+
+      const capturedPayment = items.find(
+        p => p?.status === 'captured' && matchesAmountAndCurrency(p),
+      );
+      const authorizedPayment = items.find(
+        p => p?.status === 'authorized' && matchesAmountAndCurrency(p),
+      );
+      const failedPayment = items.find(p => p?.status === 'failed');
+
+      return {
+        checked: true,
+        capturedPayment,
+        authorizedPayment,
+        failedPayment,
+      };
+    } catch (err: any) {
+      return {
+        checked: false,
+        uncertain: true,
+        error: err?.message || 'Unable to verify Razorpay order payments.',
+      };
+    }
+  }
+
+  /**
    * Verifies payment status directly with Razorpay API.
-   * Ensures the payment is strictly 'captured' or 'authorized' before finalizing order.
+   * Requires authoritative confirmation (`status === 'captured'`) plus exact
+   * amount, currency, and Razorpay order_id validation.
+   * Never marks uncaptured ('authorized') or offline/unverified payments as paid.
    */
   static async verifyRazorpayPayment(
     paymentId: string,
     key?: string,
     secret?: string,
-  ): Promise<{ success: boolean; status?: string; error?: string; payment?: any }> {
+    expectations?: RazorpayVerificationExpectations,
+  ): Promise<RazorpayPaymentVerificationResult> {
+    const cleanPaymentId = String(paymentId || '').trim();
+    if (!cleanPaymentId || !cleanPaymentId.startsWith('pay_')) {
+      return {
+        success: false,
+        status: 'failed',
+        errorCategory: 'validation',
+        error: 'Invalid or missing Razorpay payment identifier.',
+      };
+    }
+
     let k = key;
     let s = secret;
     if (!k || !s) {
@@ -511,49 +800,167 @@ export class PaymentService {
         k = k || liveCfg.keyId;
         s = s || liveCfg.keySecret;
       } catch (cfgErr: any) {
-        console.warn('Could not load Razorpay config during verification:', cfgErr?.message || cfgErr);
+        return {
+          success: false,
+          status: 'unknown',
+          uncertain: true,
+          errorCategory: 'network',
+          error: cfgErr?.message || 'Could not load gateway verification configuration.',
+        };
       }
     }
 
     if (!k || !s) {
-      // If server secrets not available, accept valid non-empty payment ID format
-      return { success: Boolean(paymentId && paymentId.startsWith('pay_')) };
+      return {
+        success: false,
+        status: 'unknown',
+        uncertain: true,
+        errorCategory: 'auth',
+        error: 'Authoritative gateway verification credentials are unavailable.',
+      };
     }
 
     try {
       const authHeader = `Basic ${toBase64(`${k}:${s}`)}`;
-      const res = await axios.get(`https://api.razorpay.com/v1/payments/${paymentId}`, {
+      const res = await axios.get(`https://api.razorpay.com/v1/payments/${cleanPaymentId}`, {
         headers: {
           Authorization: authHeader,
           'Content-Type': 'application/json',
         },
-        timeout: 5000,
+        timeout: 6000,
         skipAuth: true,
       });
 
       const paymentData = res.data;
-      if (paymentData?.status === 'captured' || paymentData?.status === 'authorized') {
-        return { success: true, status: paymentData.status, payment: paymentData };
+      if (!paymentData || typeof paymentData !== 'object') {
+        return {
+          success: false,
+          status: 'unknown',
+          uncertain: true,
+          errorCategory: 'network',
+          error: 'Empty payment verification response from Razorpay.',
+        };
       }
+
+      const gatewayStatus = String(paymentData.status || 'unknown').toLowerCase();
+      const amountPaise = Number(paymentData.amount);
+      const currency = String(paymentData.currency || '').toUpperCase();
+      const paymentRzpOrderId = paymentData.order_id ? String(paymentData.order_id) : undefined;
+
+      // 1. Validate Razorpay order ID binding if provided
+      if (
+        expectations?.expectedRazorpayOrderId &&
+        paymentRzpOrderId &&
+        paymentRzpOrderId !== expectations.expectedRazorpayOrderId
+      ) {
+        return {
+          success: false,
+          status: 'failed',
+          amountPaise,
+          currency,
+          razorpayOrderId: paymentRzpOrderId,
+          errorCategory: 'validation',
+          error: 'Payment belongs to a different Razorpay order.',
+          payment: paymentData,
+        };
+      }
+
+      // 2. Validate exact payment amount in paise
+      if (expectations?.expectedAmountRupees !== undefined) {
+        const expectedPaise = Math.round(Number(expectations.expectedAmountRupees) * 100);
+        if (!Number.isFinite(amountPaise) || amountPaise !== expectedPaise) {
+          return {
+            success: false,
+            status: 'failed',
+            amountPaise,
+            currency,
+            razorpayOrderId: paymentRzpOrderId,
+            errorCategory: 'validation',
+            error: `Payment amount mismatch (expected ₹${expectations.expectedAmountRupees}).`,
+            payment: paymentData,
+          };
+        }
+      }
+
+      // 3. Validate currency
+      const expectedCurrency = (
+        expectations?.expectedCurrency ||
+        RAZORPAY_SETTINGS.currency ||
+        'INR'
+      ).toUpperCase();
+      if (currency && currency !== expectedCurrency) {
+        return {
+          success: false,
+          status: 'failed',
+          amountPaise,
+          currency,
+          razorpayOrderId: paymentRzpOrderId,
+          errorCategory: 'validation',
+          error: `Currency mismatch (expected ${expectedCurrency}, got ${currency}).`,
+          payment: paymentData,
+        };
+      }
+
+      // 4. Only 'captured' is considered paid; 'authorized' alone is uncaptured!
+      if (gatewayStatus === 'captured') {
+        return {
+          success: true,
+          status: 'captured',
+          amountPaise,
+          currency,
+          razorpayOrderId: paymentRzpOrderId,
+          payment: paymentData,
+        };
+      }
+
+      if (gatewayStatus === 'authorized') {
+        return {
+          success: false,
+          status: 'authorized',
+          amountPaise,
+          currency,
+          razorpayOrderId: paymentRzpOrderId,
+          uncertain: true,
+          errorCategory: 'gateway_uncaptured',
+          error:
+            'Payment is authorized by your bank but not yet captured. Please check status before paying again.',
+          payment: paymentData,
+        };
+      }
+
+      const mappedStatus: GatewayPaymentStatus =
+        gatewayStatus === 'created'
+          ? 'pending'
+          : gatewayStatus === 'refunded'
+            ? 'failed'
+            : 'failed';
 
       return {
         success: false,
-        status: paymentData?.status || 'unverified',
-        error: paymentData?.error_description || `Payment status is ${paymentData?.status}`,
+        status: mappedStatus,
+        amountPaise,
+        currency,
+        razorpayOrderId: paymentRzpOrderId,
+        errorCategory: 'gateway_uncaptured',
+        error: paymentData?.error_description || `Payment status is ${gatewayStatus}.`,
+        payment: paymentData,
       };
     } catch (err: any) {
-      console.warn('Razorpay verification API note:', err?.response?.data || err?.message || err);
       if (err?.response?.data?.error) {
         return {
           success: false,
-          error: err.response.data.error.description || 'Payment verification failed at gateway',
+          status: 'failed',
+          errorCategory: 'validation',
+          error: err.response.data.error.description || 'Payment verification failed at gateway.',
         };
       }
-      // Fallback: If network connectivity error calling verification API but paymentId is genuine
-      if (paymentId && paymentId.startsWith('pay_')) {
-        return { success: true };
-      }
-      return { success: false, error: err?.message || 'Failed to verify payment with gateway' };
+      return {
+        success: false,
+        status: 'unknown',
+        uncertain: true,
+        errorCategory: 'network',
+        error: err?.message || 'Network error while verifying payment with Razorpay.',
+      };
     }
   }
 
@@ -638,6 +1045,7 @@ export class PaymentService {
 
     if (razorpayOrderId) {
       checkoutConfig.order_id = razorpayOrderId;
+      options.onRazorpayOrderCreated?.(razorpayOrderId);
     }
 
     // Call native Razorpay SDK with safe exception boundary
@@ -654,7 +1062,11 @@ export class PaymentService {
       try {
         RazorpayCheckout.open(checkoutConfig)
           .then((data: RazorpayPaymentSuccessResult) => {
-            console.log('Razorpay checkout success:', data);
+            console.log('Razorpay checkout callback received:', {
+              razorpay_payment_id: data?.razorpay_payment_id,
+              razorpay_order_id: data?.razorpay_order_id,
+              hasSignature: Boolean(data?.razorpay_signature),
+            });
             resolve(data);
           })
           .catch((error: RazorpayPaymentErrorResult) => {
