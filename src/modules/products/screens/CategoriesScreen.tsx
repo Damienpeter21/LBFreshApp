@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Dimensions,
   FlatList,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
@@ -312,6 +313,10 @@ export const CategoriesScreen: React.FC<CategoriesScreenProps> = ({
           data={filteredCategories}
           numColumns={2}
           keyExtractor={(item, index) => (item?.id ? String(item.id) : `cat_${index}`)}
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
           columnWrapperStyle={styles.columnWrapper}
           contentContainerStyle={[
             styles.listContent,

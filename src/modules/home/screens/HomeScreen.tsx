@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Dimensions,
   FlatList,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -836,6 +837,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   showsHorizontalScrollIndicator={false}
                   data={dealsOfTheDay}
                   keyExtractor={item => `deal_${item.id}`}
+                  initialNumToRender={4}
+                  maxToRenderPerBatch={4}
+                  windowSize={3}
+                  removeClippedSubviews={Platform.OS === 'android'}
                   contentContainerStyle={[styles.horizontalProductsList, { paddingHorizontal: spacing.md }]}
                   renderItem={({ item }) => (
                     <View style={styles.horizontalCardItem}>
