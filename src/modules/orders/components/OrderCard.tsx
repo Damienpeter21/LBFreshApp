@@ -1,5 +1,10 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useTheme } from '../../../theme';
 import { Order } from '../types';
@@ -13,44 +18,116 @@ export const OrderCard: React.FC<OrderCardProps> = ({
   order,
   onTrackOrder,
 }) => {
-  const { colors, borderRadius } = useTheme();
+  const { colors, borderRadius, isDark } = useTheme();
 
   const getStatusConfig = () => {
+    const appStatus = order.deliveryAppStatus?.toLowerCase();
+
+    // 1. Precise status from stock.picking delivery_app_status
+    if (appStatus === 'arrived_customer') {
+      return {
+        label: 'Arrived at Doorstep',
+        icon: 'location',
+        bg: isDark ? 'rgba(16, 185, 129, 0.15)' : '#DCFCE7',
+        color: '#16A34A',
+        border: isDark ? 'rgba(16, 185, 129, 0.35)' : '#BBF7D0',
+      };
+    }
+    if (appStatus === 'picked_up') {
+      return {
+        label: 'Out for Delivery',
+        icon: 'bicycle-outline',
+        bg: isDark ? 'rgba(2, 132, 199, 0.15)' : '#E0F2FE',
+        color: '#0284C7',
+        border: isDark ? 'rgba(2, 132, 199, 0.3)' : '#BAE6FD',
+      };
+    }
+    if (appStatus === 'arrived_store') {
+      return {
+        label: 'Driver at Store',
+        icon: 'storefront-outline',
+        bg: isDark ? 'rgba(217, 119, 6, 0.15)' : '#FEF3C7',
+        color: '#D97706',
+        border: isDark ? 'rgba(217, 119, 6, 0.3)' : '#FDE68A',
+      };
+    }
+    if (appStatus === 'accepted') {
+      return {
+        label: 'Driver Assigned',
+        icon: 'person-outline',
+        bg: isDark ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF',
+        color: '#4F46E5',
+        border: isDark ? 'rgba(99, 102, 241, 0.3)' : '#C7D2FE',
+      };
+    }
+    if (appStatus === 'unassigned') {
+      return {
+        label: 'Order Confirmed',
+        icon: 'receipt-outline',
+        bg: isDark ? 'rgba(34, 197, 94, 0.15)' : '#DCFCE7',
+        color: '#16A34A',
+        border: isDark ? 'rgba(34, 197, 94, 0.3)' : '#BBF7D0',
+      };
+    }
+    if (appStatus === 'failed') {
+      return {
+        label: 'Delivery Failed',
+        icon: 'close-circle-outline',
+        bg: isDark ? 'rgba(220, 38, 38, 0.15)' : '#FEE2E2',
+        color: '#DC2626',
+        border: isDark ? 'rgba(220, 38, 38, 0.3)' : '#FECACA',
+      };
+    }
+
+    // 2. Fallback to standard order status
     switch (order.status) {
       case 'in_transit':
         return {
           label: 'Out for Delivery',
-          icon: 'bicycle',
-          bg: '#E0F2FE',
+          icon: 'bicycle-outline',
+          bg: isDark ? 'rgba(2, 132, 199, 0.15)' : '#E0F2FE',
           color: '#0284C7',
+          border: isDark ? 'rgba(2, 132, 199, 0.3)' : '#BAE6FD',
+        };
+      case 'confirmed':
+        return {
+          label: 'Order Confirmed',
+          icon: 'receipt-outline',
+          bg: isDark ? 'rgba(34, 197, 94, 0.15)' : '#DCFCE7',
+          color: '#16A34A',
+          border: isDark ? 'rgba(34, 197, 94, 0.3)' : '#BBF7D0',
         };
       case 'preparing':
         return {
-          label: 'Packing Order',
-          icon: 'cube',
-          bg: '#FEF3C7',
+          label: 'Order Packed',
+          icon: 'cube-outline',
+          bg: isDark ? 'rgba(217, 119, 6, 0.15)' : '#FEF3C7',
           color: '#D97706',
+          border: isDark ? 'rgba(217, 119, 6, 0.3)' : '#FDE68A',
         };
       case 'delivered':
         return {
           label: 'Delivered',
-          icon: 'checkmark-circle',
-          bg: '#DCFCE7',
+          icon: 'checkmark-circle-outline',
+          bg: isDark ? 'rgba(22, 163, 74, 0.15)' : '#DCFCE7',
           color: '#16A34A',
+          border: isDark ? 'rgba(22, 163, 74, 0.3)' : '#BBF7D0',
         };
       case 'cancelled':
         return {
           label: 'Cancelled',
-          icon: 'close-circle',
-          bg: '#FEE2E2',
+          icon: 'close-circle-outline',
+          bg: isDark ? 'rgba(220, 38, 38, 0.15)' : '#FEE2E2',
           color: '#DC2626',
+          border: isDark ? 'rgba(220, 38, 38, 0.3)' : '#FECACA',
         };
       default:
         return {
-          label: 'Processing',
-          icon: 'time',
-          bg: colors.surfaceVariant,
-          color: colors.primary,
+          label: 'Order Confirmed',
+          icon: 'receipt-outline',
+          bg: isDark ? 'rgba(34, 197, 94, 0.15)' : '#DCFCE7',
+          color: '#16A34A',
+          border: isDark ? 'rgba(34, 197, 94, 0.3)' : '#BBF7D0',
         };
     }
   };
@@ -64,9 +141,12 @@ export const OrderCard: React.FC<OrderCardProps> = ({
     .map(i => i.product.name)
     .join(', ');
 
+  // Format order number cleanly without double ##
+  const cleanOrderNumber = order.orderNumber.replace(/^#+/, '');
+
   return (
     <TouchableOpacity
-      activeOpacity={0.9}
+      activeOpacity={0.88}
       onPress={() => onTrackOrder(order)}
       style={[
         styles.card,
@@ -77,23 +157,33 @@ export const OrderCard: React.FC<OrderCardProps> = ({
         },
       ]}
     >
-      {/* Top Header Row */}
+      {/* 1. Header: Order Number & Status Badge */}
       <View style={[styles.headerRow, { borderBottomColor: colors.divider }]}>
-        <View>
-          <Text style={[styles.orderNumber, { color: colors.textPrimary }]}>
-            {order.orderNumber}
-          </Text>
+        <View style={styles.orderIdentity}>
+          <View style={[styles.orderNumberBadge, { backgroundColor: colors.surfaceVariant }]}>
+            <Text style={[styles.orderNumberText, { color: colors.textPrimary }]}>
+              #{cleanOrderNumber}
+            </Text>
+          </View>
           <Text style={[styles.orderDateTime, { color: colors.textSecondary }]}>
             {order.date} • {order.time}
           </Text>
         </View>
 
-        <View style={[styles.statusBadge, { backgroundColor: statusConfig.bg }]}>
+        <View
+          style={[
+            styles.statusBadge,
+            {
+              backgroundColor: statusConfig.bg,
+              borderColor: statusConfig.border,
+            },
+          ]}
+        >
           <Ionicons
             name={statusConfig.icon}
-            size={12}
+            size={13}
             color={statusConfig.color}
-            style={{ marginRight: 4 }}
+            style={styles.statusIcon}
           />
           <Text style={[styles.statusText, { color: statusConfig.color }]}>
             {statusConfig.label}
@@ -101,142 +191,136 @@ export const OrderCard: React.FC<OrderCardProps> = ({
         </View>
       </View>
 
-      {/* Body: Multi-Item Count Presentation */}
-      <View style={styles.bodySection}>
-        {/* Primary Item Name with Quantity */}
-        <View style={styles.primaryItemRow}>
+      {/* 2. Middle Content Section (Clean text-first presentation without image thumbnails) */}
+      <View style={styles.detailsSection}>
+        <View style={styles.primaryTitleRow}>
           <Text
-            style={[styles.primaryItemTitle, { color: colors.textPrimary }]}
-            numberOfLines={1}
+            style={[styles.productTitleText, { color: colors.textPrimary }]}
+            numberOfLines={2}
           >
             {primaryItem ? primaryItem.product.name : 'Grocery Items'}
           </Text>
-
-          {primaryItem && primaryItem.quantity > 1 && (
+          {primaryItem && primaryItem.quantity > 1 && additionalItemsCount === 0 ? (
             <View
               style={[
-                styles.qtyPill,
+                styles.qtyUnitsPill,
                 { backgroundColor: colors.surfaceVariant, borderColor: colors.border },
               ]}
             >
-              <Text style={[styles.qtyPillText, { color: colors.textPrimary }]}>
+              <Text style={[styles.qtyUnitsText, { color: colors.textPrimary }]}>
                 x{primaryItem.quantity}
               </Text>
             </View>
-          )}
+          ) : null}
         </View>
 
-        {/* If Multiple Items: Multi-Item Count Pill & Names */}
-        {additionalItemsCount > 0 && (
-          <View style={styles.moreItemsRow}>
-            <View
-              style={[
-                styles.moreItemsPill,
-                {
-                  backgroundColor: colors.surfaceVariant,
-                  borderColor: colors.border,
-                },
-              ]}
-            >
-              <Text style={[styles.moreItemsCount, { color: colors.primary }]}>
-                +{additionalItemsCount} more {additionalItemsCount === 1 ? 'item' : 'items'}
-              </Text>
-            </View>
-            <Text
-              style={[styles.otherItemsText, { color: colors.textSecondary }]}
-              numberOfLines={1}
-            >
-              ({otherItemsSummary})
-            </Text>
-          </View>
-        )}
-
-        {/* Meta summary: total items, payment & delivery address */}
-        <View style={styles.metaRow}>
-          <Text style={[styles.itemSummaryText, { color: colors.textSecondary }]}>
-            Total {order.itemCount} items • {order.paymentMode}
-          </Text>
+        {additionalItemsCount > 0 ? (
           <Text
-            style={[styles.addressLine, { color: colors.textTertiary }]}
+            style={[styles.otherItemsText, { color: colors.textSecondary }]}
             numberOfLines={1}
           >
-            📍 {order.deliveryAddress}
+            + {additionalItemsCount} other {additionalItemsCount === 1 ? 'item' : 'items'} ({otherItemsSummary})
           </Text>
-        </View>
+        ) : primaryItem?.product?.unit ? (
+          <Text style={[styles.productUnitText, { color: colors.textSecondary }]}>
+            {primaryItem.product.unit}
+          </Text>
+        ) : null}
 
-        {/* Live In-Transit ETA Banner */}
-        {order.status === 'in_transit' && order.eta && (
+        {/* Meta Tags Row */}
+        <View style={styles.metaBadgeRow}>
           <View
             style={[
-              styles.etaBanner,
-              {
-                backgroundColor: colors.surfaceVariant,
-                borderColor: colors.primary,
-                borderRadius: borderRadius.md,
-              },
+              styles.metaChip,
+              { backgroundColor: colors.surfaceVariant },
             ]}
           >
-            <Ionicons name="flash" size={15} color={colors.secondary} style={{ marginRight: 6 }} />
-            <Text style={[styles.etaText, { color: colors.primary }]}>
-              Arriving in ~{order.eta}
+            <Ionicons name="cart-outline" size={12} color={colors.textSecondary} />
+            <Text style={[styles.metaChipText, { color: colors.textSecondary }]}>
+              {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}
             </Text>
           </View>
-        )}
+
+          <View
+            style={[
+              styles.metaChip,
+              { backgroundColor: colors.surfaceVariant },
+            ]}
+          >
+            <Ionicons name="card-outline" size={12} color={colors.textSecondary} />
+            <Text style={[styles.metaChipText, { color: colors.textSecondary }]}>
+              {order.paymentMode}
+            </Text>
+          </View>
+        </View>
+
+        {/* Address Row */}
+        <View style={styles.addressLineContainer}>
+          <Ionicons
+            name="location-sharp"
+            size={12}
+            color={colors.primary}
+            style={styles.addressPinIcon}
+          />
+          <Text
+            style={[styles.addressLine, { color: colors.textSecondary }]}
+            numberOfLines={1}
+          >
+            {order.deliveryAddress}
+          </Text>
+        </View>
       </View>
 
-      {/* Bottom Footer Row */}
+      {/* 3. Bottom Footer: Price, Savings & "View Details" Button */}
       <View style={[styles.footerRow, { borderTopColor: colors.divider }]}>
         <View>
-          <Text style={[styles.totalAmount, { color: colors.textPrimary }]}>
-            ₹{order.totalAmount}
-          </Text>
-          {order.savings > 0 && (
-            <Text style={[styles.savingsText, { color: colors.secondary }]}>
-              Saved ₹{order.savings}
+          <View style={styles.priceContainer}>
+            <Text style={[styles.totalAmount, { color: colors.textPrimary }]}>
+              ₹{order.totalAmount}
             </Text>
-          )}
+            {order.savings > 0 && (
+              <View style={[styles.savingsBadge, isDark ? styles.savingsBadgeDark : styles.savingsBadgeLight]}>
+                <Text style={styles.savingsText}>Saved ₹{order.savings}</Text>
+              </View>
+            )}
+          </View>
+          <Text style={[styles.taxInclusiveText, { color: colors.textTertiary }]}>
+            Inclusive of all taxes
+          </Text>
         </View>
 
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => onTrackOrder(order)}
           style={[
-            styles.trackButton,
+            styles.viewDetailsBtn,
             {
-              backgroundColor:
-                order.status === 'in_transit'
-                  ? colors.primary
-                  : colors.surfaceVariant,
-              borderColor:
-                order.status === 'in_transit' ? colors.primary : colors.border,
-              borderWidth: order.status === 'in_transit' ? 0 : 1,
-              borderRadius: borderRadius.md,
+              backgroundColor: colors.surfaceVariant,
+              borderColor: colors.border,
+              borderRadius: borderRadius.lg,
             },
           ]}
         >
           <Ionicons
-            name={order.status === 'in_transit' ? 'navigate' : 'receipt-outline'}
+            name="receipt-outline"
             size={14}
-            color={
-              order.status === 'in_transit'
-                ? colors.onPrimary
-                : colors.textPrimary
-            }
-            style={{ marginRight: 5 }}
+            color={colors.textPrimary}
+            style={styles.viewDetailsIconLeft}
           />
           <Text
             style={[
-              styles.trackButtonText,
-              {
-                color:
-                  order.status === 'in_transit'
-                    ? colors.onPrimary
-                    : colors.textPrimary,
-              },
+              styles.viewDetailsBtnText,
+              { color: colors.textPrimary },
             ]}
           >
-            {order.status === 'in_transit' ? 'Track Order' : 'View Details'}
+            View Details
           </Text>
+          <Ionicons
+            name="chevron-forward"
+            size={13}
+            color={colors.textSecondary}
+            style={styles.viewDetailsIconRight}
+          />
         </TouchableOpacity>
       </View>
     </TouchableOpacity>
@@ -256,124 +340,165 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 10,
+    paddingBottom: 12,
     borderBottomWidth: 1,
   },
-  orderNumber: {
-    fontSize: 15,
-    fontWeight: '900',
-    letterSpacing: -0.2,
+  orderIdentity: {
+    flex: 1,
+    marginRight: 8,
+  },
+  orderNumberBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    marginBottom: 3,
+  },
+  orderNumberText: {
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
   orderDateTime: {
     fontSize: 12,
-    marginTop: 2,
     fontWeight: '500',
   },
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4.5,
+    borderRadius: 20,
+    borderWidth: 1,
   },
   statusText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
   },
-  bodySection: {
+  detailsSection: {
     paddingVertical: 12,
   },
-  primaryItemRow: {
+  primaryTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  primaryItemTitle: {
+  productTitleText: {
     fontSize: 14.5,
-    fontWeight: '800',
+    fontWeight: '700',
     flex: 1,
-    marginRight: 8,
+    marginRight: 6,
+    lineHeight: 19,
   },
-  qtyPill: {
+  productUnitText: {
+    fontSize: 11.5,
+    marginTop: 2,
+    fontWeight: '500',
+  },
+  qtyUnitsPill: {
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 5,
     borderWidth: 1,
   },
-  qtyPillText: {
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  moreItemsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 6,
-    gap: 6,
-  },
-  moreItemsPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2.5,
-    borderRadius: 4,
-    borderWidth: 1,
-  },
-  moreItemsCount: {
-    fontSize: 11,
-    fontWeight: '800',
+  qtyUnitsText: {
+    fontSize: 10.5,
+    fontWeight: '700',
   },
   otherItemsText: {
     fontSize: 12,
-    flex: 1,
+    marginTop: 3,
     fontWeight: '500',
   },
-  metaRow: {
+  metaBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     marginTop: 8,
   },
-  itemSummaryText: {
-    fontSize: 12,
+  metaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 5,
+    gap: 4,
+  },
+  metaChipText: {
+    fontSize: 11,
     fontWeight: '600',
+  },
+  addressLineContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginTop: 7,
   },
   addressLine: {
     fontSize: 11.5,
-    marginTop: 3,
-  },
-  etaBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderWidth: 1,
-    marginTop: 10,
-  },
-  etaText: {
-    fontSize: 12,
-    fontWeight: '800',
+    flex: 1,
+    fontWeight: '500',
   },
   footerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 10,
+    paddingTop: 12,
     borderTopWidth: 1,
   },
-  totalAmount: {
-    fontSize: 17,
-    fontWeight: '900',
-  },
-  savingsText: {
-    fontSize: 11.5,
-    fontWeight: '800',
-    marginTop: 1,
-  },
-  trackButton: {
+  priceContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 9,
+    gap: 6,
   },
-  trackButtonText: {
-    fontSize: 13,
+  totalAmount: {
+    fontSize: 18,
+    fontWeight: '900',
+    letterSpacing: -0.3,
+  },
+  savingsBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  savingsText: {
+    fontSize: 10.5,
     fontWeight: '800',
+    color: '#16A34A',
+  },
+  taxInclusiveText: {
+    fontSize: 10.5,
+    marginTop: 2,
+  },
+  viewDetailsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderWidth: 1,
+  },
+  viewDetailsBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  statusIcon: {
+    marginRight: 5,
+  },
+  addressPinIcon: {
+    marginTop: 2,
+    marginRight: 4,
+  },
+  savingsBadgeDark: {
+    backgroundColor: 'rgba(34, 197, 94, 0.15)',
+  },
+  savingsBadgeLight: {
+    backgroundColor: '#DCFCE7',
+  },
+  viewDetailsIconLeft: {
+    marginRight: 5,
+  },
+  viewDetailsIconRight: {
+    marginLeft: 3,
   },
 });

@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   FlatList,
-  Image,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -9,17 +8,20 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { AppHeader, EmptyState } from '../../../components';
+import { AppHeader, EmptyState, SmartImage } from '../../../components';
 import { useTheme } from '../../../theme';
+import { useAuth } from '../../auth';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { Product } from '../types/product';
+import { resolveProductImageUrls } from '../utils/productMapper';
 
 interface WishlistScreenProps {
   onBack: () => void;
   onNavigateToProductDetails: (product: Product) => void;
   onNavigateToShop: () => void;
   onNavigateToCart: () => void;
+  onRequireAuth?: () => void;
 }
 
 export const WishlistScreen: React.FC<WishlistScreenProps> = ({
@@ -27,14 +29,21 @@ export const WishlistScreen: React.FC<WishlistScreenProps> = ({
   onNavigateToProductDetails,
   onNavigateToShop,
   onNavigateToCart,
+  onRequireAuth,
 }) => {
   const insets = useSafeAreaInsets();
   const { colors, borderRadius } = useTheme();
+  const { isAuthenticated } = useAuth();
   const { wishlist, removeFromWishlist, clearWishlist } = useWishlist();
   const { addToCart, items } = useCart();
 
   const handleAddToCart = (product: Product) => {
+    if (!isAuthenticated) {
+      onRequireAuth?.();
+      return;
+    }
     addToCart(product, 1);
+    onNavigateToCart();
   };
 
   return (
@@ -71,6 +80,7 @@ export const WishlistScreen: React.FC<WishlistScreenProps> = ({
           showsVerticalScrollIndicator={false}
           renderItem={({ item }) => {
             const inCartQty = items.find(i => i.product.id === item.id)?.quantity || 0;
+            const { primary: imageUrl, fallback: fallbackImageUrl } = resolveProductImageUrls(item);
 
             return (
               <TouchableOpacity
@@ -87,15 +97,16 @@ export const WishlistScreen: React.FC<WishlistScreenProps> = ({
               >
                 {/* Product Thumbnail */}
                 <View style={[styles.imageBox, { backgroundColor: colors.surfaceVariant }]}>
-                  {item.imageUrl ? (
-                    <Image
-                      source={{ uri: item.imageUrl }}
-                      style={styles.image}
-                      resizeMode="cover"
-                    />
-                  ) : (
-                    <Ionicons name="basket-outline" size={32} color={colors.primary} />
-                  )}
+                  <SmartImage
+                    uri={imageUrl}
+                    fallbackUri={fallbackImageUrl}
+                    style={styles.image}
+                    containerStyle={styles.image}
+                    resizeMode="contain"
+                    fallbackComponent={
+                      <Ionicons name="basket-outline" size={32} color={colors.primary} />
+                    }
+                  />
 
                   {/* 15 Mins Badge */}
                   <View style={[styles.deliveryBadge, { backgroundColor: colors.surface }]}>
@@ -144,10 +155,7 @@ export const WishlistScreen: React.FC<WishlistScreenProps> = ({
 
                     <TouchableOpacity
                       activeOpacity={0.85}
-                      onPress={() => {
-                        handleAddToCart(item);
-                        onNavigateToCart();
-                      }}
+                      onPress={() => handleAddToCart(item)}
                       style={[
                         styles.cartBtn,
                         {
@@ -160,7 +168,7 @@ export const WishlistScreen: React.FC<WishlistScreenProps> = ({
                         name={inCartQty > 0 ? 'checkmark-circle' : 'cart-outline'}
                         size={15}
                         color={colors.onPrimary}
-                        style={{ marginRight: 4 }}
+                        style={styles.cartBtnIcon}
                       />
                       <Text style={[styles.cartBtnText, { color: colors.onPrimary }]}>
                         {inCartQty > 0 ? `In Cart (${inCartQty})` : 'Add to Cart'}
@@ -209,10 +217,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     position: 'relative',
+    padding: 4,
   },
   image: {
     width: '100%',
     height: '100%',
+    // resizeMode="contain" set inline — shows full product without cropping
   },
   deliveryBadge: {
     position: 'absolute',
@@ -281,5 +291,8 @@ const styles = StyleSheet.create({
   cartBtnText: {
     fontSize: 12,
     fontWeight: '800',
+  },
+  cartBtnIcon: {
+    marginRight: 4,
   },
 });

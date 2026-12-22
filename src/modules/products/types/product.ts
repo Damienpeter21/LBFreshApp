@@ -27,8 +27,16 @@ export interface Product {
   is_deal_of_the_day?: boolean;
   description_sale?: string | boolean;
   product_tag_ids?: number[];
+  product_variant_id?: number | [number, string];
+  product_variant_ids?: number[];
+  product_tmpl_id?: number | [number, string];
+  templateId?: number;
   lb_rating_avg?: number;
   lb_review_count?: number;
+  image_512?: string | boolean;
+  image_256?: string | boolean;
+  image_128?: string | boolean;
+  image_1920?: string | boolean;
 }
 
 export interface OdooProductRaw {
@@ -48,14 +56,28 @@ export interface OdooProductRaw {
   description_sale?: string | boolean;
   description?: string | boolean;
   product_tag_ids?: number[];
+  product_variant_id?: number | [number, string];
+  product_variant_ids?: number[];
+  product_tmpl_id?: number | [number, string];
+  templateId?: number;
   lb_rating_avg?: number;
   lb_review_count?: number;
   imageUrl?: string;
+  image_512?: string | boolean;
+  image_256?: string | boolean;
+  image_128?: string | boolean;
+  image_1920?: string | boolean;
 }
 
 export interface Category {
   id: string;
   name: string;
   iconName?: string;
-  itemCount: number;
+  itemCount?: number;
+  product_count?: number;
+  image_1920?: string | boolean;
+  imageUrl?: string;
+  complete_name?: string;
+  parent_id?: [number, string] | boolean;
 }
+

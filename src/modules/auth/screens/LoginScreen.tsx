@@ -1,21 +1,22 @@
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { GOOGLE_SETTINGS } from '../../../app/config';
 import { useTheme } from '../../../theme';
 import { AuthButton } from '../components/AuthButton';
 import { AuthInput } from '../components/AuthInput';
 import { AuthLogo } from '../components/AuthLogo';
-import { GoogleSignInButton } from '../components/GoogleSignInButton';
+import { GoogleAccountPickerModal } from '../components/GoogleAccountPickerModal';
 import { useAuth } from '../hooks/useAuth';
 
 interface LoginScreenProps {
@@ -35,13 +36,45 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const { colors, borderRadius } = useTheme();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const { login, isLoading, error } = useAuth();
+  const [showGooglePicker, setShowGooglePicker] = useState(false);
+  const { login, loginWithGoogle, isLoading, error, clearError } = useAuth();
+  const emailInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      clearError();
+      const focusTimer = setTimeout(() => {
+        if (!showGooglePicker) {
+          emailInputRef.current?.focus();
+        }
+      }, 180);
+      return () => {
+        clearTimeout(focusTimer);
+        clearError();
+      };
+    }, [clearError, showGooglePicker]),
+  );
 
   const handleLogin = async () => {
     if (!email || !password) return;
-    const success = await login({ email, password });
+    const success = await login({ login: email, email, password, app_type: 'client' });
     if (success && onLoginSuccess) {
       onLoginSuccess();
+    }
+  };
+
+  const handleSelectGoogleAccount = async (account: {
+    email: string;
+    name?: string;
+    password?: string;
+  }) => {
+    const success = await loginWithGoogle(account);
+    if (success) {
+      setShowGooglePicker(false);
+      if (onLoginSuccess) {
+        onLoginSuccess();
+      }
     }
   };
 
@@ -72,7 +105,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <Ionicons name="close" size={20} color={colors.textPrimary} />
             </TouchableOpacity>
           ) : (
-            <View style={{ width: 38 }} />
+            <View style={styles.closeBtnSpacer} />
           )}
 
           {onBack && (
@@ -88,17 +121,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         {/* Trust Badges */}
         <View style={[styles.trustRow, { backgroundColor: colors.surfaceVariant, borderRadius: borderRadius.md }]}>
           <View style={styles.trustItem}>
-            <Ionicons name="shield-checkmark-outline" size={14} color={colors.primary} style={{ marginRight: 4 }} />
+            <Ionicons name="shield-checkmark-outline" size={14} color={colors.primary} style={styles.trustIcon} />
             <Text style={[styles.trustText, { color: colors.textPrimary }]}>100% Genuine</Text>
           </View>
           <View style={[styles.trustDivider, { backgroundColor: colors.border }]} />
           <View style={styles.trustItem}>
-            <Ionicons name="flash-outline" size={14} color={colors.secondary} style={{ marginRight: 4 }} />
+            <Ionicons name="flash-outline" size={14} color={colors.secondary} style={styles.trustIcon} />
             <Text style={[styles.trustText, { color: colors.textPrimary }]}>Express Delivery</Text>
           </View>
           <View style={[styles.trustDivider, { backgroundColor: colors.border }]} />
           <View style={styles.trustItem}>
-            <Ionicons name="refresh-outline" size={14} color={colors.primary} style={{ marginRight: 4 }} />
+            <Ionicons name="refresh-outline" size={14} color={colors.primary} style={styles.trustIcon} />
             <Text style={[styles.trustText, { color: colors.textPrimary }]}>Easy Returns</Text>
           </View>
         </View>
@@ -117,22 +150,58 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <AuthInput
             label="Email Address"
             iconName="mail-outline"
-            placeholder="name@example.com"
+            placeholder="Enter email address"
+            inputRef={emailInputRef}
             value={email}
-            onChangeText={setEmail}
+            onChangeText={text => {
+              setEmail(text);
+              if (error) clearError();
+            }}
+            autoFocus
             autoCapitalize="none"
+            autoComplete="email"
             keyboardType="email-address"
+            returnKeyType="next"
+            onSubmitEditing={() => passwordInputRef.current?.focus()}
           />
 
           <AuthInput
             label="Password"
             iconName="lock-closed-outline"
-            placeholder="Enter your password"
+            placeholder="Enter password"
+            inputRef={passwordInputRef}
             value={password}
-            onChangeText={setPassword}
+            onChangeText={text => {
+              setPassword(text);
+              if (error) clearError();
+            }}
             secureTextEntry
-            error={error || undefined}
+            returnKeyType="done"
+            onSubmitEditing={handleLogin}
+            hasError={!!error}
           />
+
+          {/* ── Login Error Banner ──────────────────────────────────────────
+              Shown when the API returns an error (e.g. wrong credentials).
+              Displayed as a banner so the message is impossible to miss.
+              Does NOT affect the login flow — error is already in context.
+          ────────────────────────────────────────────────── */}
+          {!!error && (
+            <View
+              style={[
+                styles.errorBanner,
+                { backgroundColor: `${colors.error}12`, borderColor: `${colors.error}40` },
+              ]}
+            >
+              <Ionicons
+                name="alert-circle"
+                size={16}
+                color={colors.error}
+                style={styles.errorBannerIcon}
+              />
+              <Text style={[styles.errorBannerText, { color: colors.error }]}>{error}</Text>
+            </View>
+          )}
 
           {onNavigateToForgotPassword && (
             <TouchableOpacity
@@ -152,8 +221,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             onPress={handleLogin}
           />
 
-          {/* Social Google Sign In Option */}
-          {Boolean(GOOGLE_SETTINGS.androidClientId) && (
+          {/* Social Google Sign In Option - Commented per request */}
+          {/* {Boolean(GOOGLE_SETTINGS.androidClientId) && (
             <>
               <View style={styles.socialDividerRow}>
                 <View style={[styles.dividerLine, { backgroundColor: colors.divider }]} />
@@ -164,14 +233,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <GoogleSignInButton
                 title="Continue with Google"
                 loading={isLoading}
-                onPress={() => {
-                  login({ email: 'google.user@gmail.com', password: 'google_auth_pass' })
-                    .then(() => onLoginSuccess && onLoginSuccess())
-                    .catch(() => {});
-                }}
+                onPress={handleGoogleSignInPress}
               />
             </>
-          )}
+          )} */}
         </View>
 
         {/* Switch to Register */}
@@ -193,6 +258,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           By continuing, you agree to LBFresh Terms of Service & Privacy Policy
         </Text>
       </ScrollView>
+
+      {/* Google Identity Services Account Picker Modal */}
+      <GoogleAccountPickerModal
+        visible={showGooglePicker}
+        loading={isLoading}
+        onClose={() => setShowGooglePicker(false)}
+        onSelectAccount={handleSelectGoogleAccount}
+      />
     </KeyboardAvoidingView>
   );
 };
@@ -349,5 +422,30 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 20,
     lineHeight: 16,
+  },
+  // ── Login Error Banner ─────────────────────────────────────────────────
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  errorBannerText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 19,
+  },
+  closeBtnSpacer: {
+    width: 38,
+  },
+  trustIcon: {
+    marginRight: 4,
+  },
+  errorBannerIcon: {
+    marginRight: 8,
+    marginTop: 1,
   },
 });

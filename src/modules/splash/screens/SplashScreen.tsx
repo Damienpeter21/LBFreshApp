@@ -138,17 +138,17 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish }) => {
         {/* Flipkart / Superstore Style Trust Badges */}
         <View style={[styles.badgeContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.badgeItem}>
-            <Ionicons name="shield-checkmark-outline" size={16} color={colors.primary} style={{ marginRight: 6 }} />
+            <Ionicons name="shield-checkmark-outline" size={16} color={colors.primary} style={styles.badgeIcon} />
             <Text style={[styles.badgeText, { color: colors.textPrimary }]}>100% Genuine</Text>
           </View>
           <View style={[styles.badgeDivider, { backgroundColor: colors.border }]} />
           <View style={styles.badgeItem}>
-            <Ionicons name="flash-outline" size={16} color={colors.secondary} style={{ marginRight: 6 }} />
+            <Ionicons name="flash-outline" size={16} color={colors.secondary} style={styles.badgeIcon} />
             <Text style={[styles.badgeText, { color: colors.textPrimary }]}>Fast Delivery</Text>
           </View>
           <View style={[styles.badgeDivider, { backgroundColor: colors.border }]} />
           <View style={styles.badgeItem}>
-            <Ionicons name="pricetag-outline" size={16} color={colors.primary} style={{ marginRight: 6 }} />
+            <Ionicons name="pricetag-outline" size={16} color={colors.primary} style={styles.badgeIcon} />
             <Text style={[styles.badgeText, { color: colors.textPrimary }]}>Best Prices</Text>
           </View>
         </View>
@@ -242,6 +242,9 @@ const styles = StyleSheet.create({
   badgeItem: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  badgeIcon: {
+    marginRight: 6,
   },
   badgeText: {
     fontSize: 12,

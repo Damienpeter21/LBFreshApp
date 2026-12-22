@@ -127,7 +127,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
               name="arrow-forward"
               size={15}
               color={colors.onPrimary}
-              style={{ marginLeft: 6 }}
+              style={styles.primaryBtnIcon}
             />
           </TouchableOpacity>
         )}
@@ -161,6 +161,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 28,
     paddingVertical: 40,
+  },
+  primaryBtnIcon: {
+    marginLeft: 6,
   },
   iconWrapper: {
     position: 'relative',

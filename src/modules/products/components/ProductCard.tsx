@@ -1,10 +1,13 @@
 import React from 'react';
-import { Dimensions, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Dimensions, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { SmartImage } from '../../../components';
 import { useTheme } from '../../../theme';
+import { useAuth } from '../../auth/hooks/useAuth';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { Product } from '../types/product';
+import { resolveProductImageUrls } from '../utils/productMapper';
 
 const { width } = Dimensions.get('window');
 const DEFAULT_CARD_WIDTH = (width - 36) / 2;
@@ -39,14 +42,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   product,
   cardWidth,
   onPress,
+  onRequireAuth,
 }) => {
   const { colors, spacing, borderRadius } = useTheme();
+  const { isAuthenticated } = useAuth();
   const { items, addToCart, updateQuantity } = useCart();
   const { isInWishlist, toggleWishlist } = useWishlist();
 
-  if (!product) return null;
-
-  const productId = String(product.id ?? '');
+  const productId = String(product?.id ?? '');
   const isFavorite = productId ? isInWishlist(productId) : false;
 
   const cartItem = productId ? items.find(item => String(item?.product?.id) === productId) : undefined;
@@ -54,38 +57,48 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const handleAdd = (e: any) => {
     e?.stopPropagation?.();
+    if (!isAuthenticated) {
+      onRequireAuth?.();
+      return;
+    }
     addToCart(product, 1);
   };
 
   const handleIncrement = (e: any) => {
     e?.stopPropagation?.();
+    if (!isAuthenticated) {
+      onRequireAuth?.();
+      return;
+    }
     updateQuantity(product.id, quantity + 1);
   };
 
   const handleDecrement = (e: any) => {
     e?.stopPropagation?.();
+    if (!isAuthenticated) {
+      onRequireAuth?.();
+      return;
+    }
     updateQuantity(product.id, quantity - 1);
   };
 
-  const [imageError, setImageError] = React.useState(false);
-
-  const rawItem = product as any;
+  const rawItem = (product ?? {}) as any;
   const category =
     Array.isArray(rawItem?.categ_id) && rawItem.categ_id[1]
       ? String(rawItem.categ_id[1]).split('/').pop()?.trim()
-      : product.category ?? 'Grocery';
+      : product?.category ?? 'Grocery';
 
   const categoryIcon = getCategoryIcon(category);
 
   const price =
-    product.price !== undefined
+    product?.price !== undefined
       ? product.price
       : rawItem.discounted_price !== undefined && rawItem.discounted_price > 0
       ? rawItem.discounted_price
       : rawItem.list_price ?? 0;
 
   const rawOriginalPrice =
-    product.originalPrice !== undefined && product.originalPrice > 0
+    product?.originalPrice !== undefined && product.originalPrice > 0
       ? product.originalPrice
       : rawItem.mrp_price && rawItem.mrp_price > 0
       ? rawItem.mrp_price
@@ -94,7 +107,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const originalPrice = rawOriginalPrice > price ? rawOriginalPrice : price;
 
   const discount =
-    product.discountPercentage !== undefined && product.discountPercentage > 0
+    product?.discountPercentage !== undefined && product.discountPercentage > 0
       ? product.discountPercentage
       : rawItem.discount_percentage !== undefined && rawItem.discount_percentage > 0
       ? rawItem.discount_percentage
@@ -103,18 +116,18 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       : 0;
 
   const rating =
-    product.rating !== undefined && product.rating > 0
+    product?.rating !== undefined && product.rating > 0
       ? product.rating
       : rawItem.lb_rating_avg && rawItem.lb_rating_avg > 0
       ? rawItem.lb_rating_avg
-      : 4.5;
+      : 0;
 
   let unit =
-    product.unit ??
+    product?.unit ??
     rawItem.uom_name ??
     (Array.isArray(rawItem.uom_id) ? rawItem.uom_id[1] : '1 unit');
 
-  const weightMatch = (product.name ?? '').match(
+  const weightMatch = (product?.name ?? '').match(
     /(\d+(\.\d+)?\s*(kg|g|gm|l|ml|ltr|pack|pcs|units|kg|g|g\b|kg\b))/i,
   );
   if (weightMatch && (!unit || unit === 'Units' || unit === 'Unit' || unit === '1 unit')) {
@@ -122,7 +135,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   }
 
   const deliveryTime =
-    product.deliveryTime ??
+    product?.deliveryTime ??
     (rawItem.delivery_time_days !== undefined
       ? rawItem.delivery_time_days === 0
         ? '15 mins'
@@ -131,9 +144,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         : `${rawItem.delivery_time_days} days`
       : '15 mins');
 
-  const imageUrl =
-    product.imageUrl ||
-    (rawItem.id ? `https://lbfreshbasket.com/web/image/product.template/${rawItem.id}/image_512` : undefined);
+  // Image resolution: prefers product.product variant URL, falls back to template URL
+  const { primary: primaryImageUrl, fallback: fallbackImageUrl } = React.useMemo(
+    () => resolveProductImageUrls(product),
+    [product],
+  );
+
+  if (!product) return null;
 
   return (
     <TouchableOpacity
@@ -152,18 +169,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     >
       {/* Discount Badge */}
       {discount > 0 && (
-        <View
-          style={[
-            styles.discountBadge,
-            { backgroundColor: '#DC2626' },
-          ]}
-        >
-          <Text
-            style={[
-              styles.discountText,
-              { color: '#FFFFFF' },
-            ]}
-          >
+        <View style={styles.discountBadge}>
+          <Text style={styles.discountText}>
             {discount}% OFF
           </Text>
         </View>
@@ -179,31 +186,32 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           },
         ]}
       >
-        {imageUrl && !imageError ? (
-          <Image
-            source={{ uri: imageUrl }}
-            style={styles.productImage}
-            resizeMode="cover"
-            onError={() => setImageError(true)}
-          />
-        ) : (
-          <View style={styles.placeholderBox}>
-            <View
-              style={[
-                styles.iconCircle,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                },
-              ]}
-            >
-              <Ionicons name={categoryIcon} size={28} color={colors.primary} />
+        <SmartImage
+          uri={primaryImageUrl}
+          fallbackUri={fallbackImageUrl}
+          style={styles.productImage}
+          containerStyle={styles.productImage}
+          resizeMode="contain"
+          fadeDuration={200}
+          fallbackComponent={
+            <View style={styles.placeholderBox}>
+              <View
+                style={[
+                  styles.iconCircle,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Ionicons name={categoryIcon} size={28} color={colors.primary} />
+              </View>
+              <Text style={[styles.placeholderLabel, { color: colors.textSecondary }]}>
+                {(category ?? 'ESSENTIAL').toUpperCase()}
+              </Text>
             </View>
-            <Text style={[styles.placeholderLabel, { color: colors.textSecondary }]}>
-              {(category ?? 'ESSENTIAL').toUpperCase()}
-            </Text>
-          </View>
-        )}
+          }
+        />
 
         {/* Floating Wishlist Heart Button */}
         <TouchableOpacity
@@ -231,57 +239,83 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Delivery Time & Rating */}
       <View style={styles.metaRow}>
         <View style={[styles.timerBadge, { backgroundColor: colors.surfaceVariant }]}>
-          <Ionicons name="time-outline" size={11} color={colors.textSecondary} style={{ marginRight: 3 }} />
+          <Ionicons name="time-outline" size={11} color={colors.textSecondary} style={styles.timerIcon} />
           <Text style={[styles.deliveryTime, { color: colors.textSecondary }]}>
             {deliveryTime}
           </Text>
         </View>
-        <View
-          style={[
-            styles.ratingBadge,
-            {
-              backgroundColor: colors.surfaceVariant,
-              borderColor: colors.warning,
-            },
-          ]}
-        >
-          <Ionicons name="star" size={10} color={colors.warning} style={{ marginRight: 2 }} />
-          <Text style={[styles.ratingText, { color: colors.textPrimary }]}>
-            {rating}
-          </Text>
-        </View>
+        {Number(rating) > 0 ? (
+          <View
+            style={[
+              styles.ratingBadge,
+              {
+                backgroundColor: colors.surfaceVariant,
+                borderColor: colors.warning,
+              },
+            ]}
+          >
+            <Ionicons name="star" size={10} color={colors.warning} style={styles.ratingStarIcon} />
+            <Text style={[styles.ratingText, { color: colors.textPrimary }]}>
+              {Number(rating).toFixed(1)}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
-      {/* Title */}
+      {/* Title (fixed 2-line slot so 1-line and 2-line titles stay aligned) */}
       <Text
         style={[styles.title, { color: colors.textPrimary }]}
         numberOfLines={2}
+        ellipsizeMode="tail"
+        maxFontSizeMultiplier={1.15}
       >
         {product.name ?? 'Product'}
       </Text>
 
       {/* Unit Row */}
-      <Text style={[styles.unit, { color: colors.textSecondary }]} numberOfLines={1}>
+      <Text
+        style={[styles.unit, { color: colors.textSecondary }]}
+        numberOfLines={1}
+        ellipsizeMode="tail"
+        maxFontSizeMultiplier={1.15}
+      >
         {unit}
       </Text>
 
-      {/* Category Row */}
-      {category ? (
-        <View style={[styles.categoryPill, { backgroundColor: colors.surfaceVariant }]}>
-          <Text style={[styles.categoryText, { color: colors.primary }]} numberOfLines={1}>
-            {category}
-          </Text>
-        </View>
-      ) : null}
+      {/* Category Row (reserved slot height for uniform card sizing) */}
+      <View style={styles.categorySlot}>
+        {category ? (
+          <View style={[styles.categoryPill, { backgroundColor: colors.surfaceVariant }]}>
+            <Text
+              style={[styles.categoryText, { color: colors.primary }]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              maxFontSizeMultiplier={1.15}
+            >
+              {category}
+            </Text>
+          </View>
+        ) : null}
+      </View>
 
       {/* Price & Action Row */}
       <View style={styles.bottomRow}>
         <View style={styles.priceContainer}>
-          <Text style={[styles.price, { color: colors.textPrimary }]}>
+          <Text
+            style={[styles.price, { color: colors.textPrimary }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            maxFontSizeMultiplier={1.15}
+          >
             ₹{price}
           </Text>
           {originalPrice > price && (
-            <Text style={[styles.originalPrice, { color: colors.textTertiary }]}>
+            <Text
+              style={[styles.originalPrice, { color: colors.textTertiary }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.15}
+            >
               ₹{originalPrice}
             </Text>
           )}
@@ -291,11 +325,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <TouchableOpacity
             activeOpacity={0.8}
             onPress={handleAdd}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
             style={[
               styles.addButton,
               {
                 borderColor: colors.primary,
-                backgroundColor: colors.surface,
+                backgroundColor: `${colors.primary}0D`,
                 borderRadius: borderRadius.sm,
               },
             ]}
@@ -312,11 +347,21 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               },
             ]}
           >
-            <TouchableOpacity onPress={handleDecrement} style={styles.stepperBtn} activeOpacity={0.7}>
+            <TouchableOpacity
+              onPress={handleDecrement}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 4 }}
+              style={styles.stepperBtn}
+              activeOpacity={0.7}
+            >
               <Ionicons name="remove" size={14} color={colors.onPrimary} />
             </TouchableOpacity>
             <Text style={[styles.quantityText, { color: colors.onPrimary }]}>{quantity}</Text>
-            <TouchableOpacity onPress={handleIncrement} style={styles.stepperBtn} activeOpacity={0.7}>
+            <TouchableOpacity
+              onPress={handleIncrement}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
+              style={styles.stepperBtn}
+              activeOpacity={0.7}
+            >
               <Ionicons name="add" size={14} color={colors.onPrimary} />
             </TouchableOpacity>
           </View>
@@ -328,6 +373,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
+    height: 294,
     borderWidth: 1,
     marginVertical: 4,
     position: 'relative',
@@ -341,12 +387,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 8,
     left: 8,
+    backgroundColor: '#DC2626',
     paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    paddingVertical: 2.5,
+    borderRadius: 5,
     zIndex: 2,
   },
   discountText: {
+    color: '#FFFFFF',
     fontSize: 9.5,
     fontWeight: '800',
     letterSpacing: 0.3,
@@ -355,9 +403,10 @@ const styles = StyleSheet.create({
     height: 112,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 8,
     overflow: 'hidden',
     position: 'relative',
+    padding: 6,
   },
   wishlistHeartBtn: {
     position: 'absolute',
@@ -403,7 +452,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 4,
+    height: 20,
+    marginBottom: 5,
   },
   timerBadge: {
     flexDirection: 'row',
@@ -432,19 +482,26 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     lineHeight: 17,
-    marginBottom: 2,
+    height: 34,
+    marginBottom: 3,
   },
   unit: {
     fontSize: 11.5,
     fontWeight: '600',
-    marginBottom: 3,
+    lineHeight: 15,
+    height: 15,
+    marginBottom: 4,
+  },
+  categorySlot: {
+    height: 18,
+    justifyContent: 'center',
+    marginBottom: 8,
   },
   categoryPill: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 5,
+    paddingHorizontal: 6,
     paddingVertical: 1.5,
-    borderRadius: 3,
-    marginBottom: 4,
+    borderRadius: 4,
     maxWidth: '100%',
   },
   categoryText: {
@@ -458,37 +515,46 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 'auto',
-    paddingTop: 3,
+    paddingTop: 4,
+    minHeight: 38,
   },
   priceContainer: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 4,
+    flex: 1,
+    flexDirection: 'column',
+    justifyContent: 'center',
+    marginRight: 8,
   },
   price: {
-    fontSize: 15.5,
+    fontSize: 15,
     fontWeight: '800',
+    lineHeight: 19,
   },
   originalPrice: {
-    fontSize: 11.5,
+    fontSize: 11,
+    lineHeight: 14,
     textDecorationLine: 'line-through',
+    marginTop: 1,
   },
   addButton: {
+    height: 32,
+    minWidth: 66,
     paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderWidth: 1.5,
+    borderWidth: 1.4,
     alignItems: 'center',
     justifyContent: 'center',
   },
   addButtonText: {
     fontSize: 12.5,
     fontWeight: '800',
+    letterSpacing: 0.3,
   },
   stepperContainer: {
+    height: 32,
+    minWidth: 68,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 3,
-    paddingVertical: 2,
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
   },
   stepperBtn: {
     paddingHorizontal: 5,
@@ -499,5 +565,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     minWidth: 16,
     textAlign: 'center',
+  },
+  timerIcon: {
+    marginRight: 3,
+  },
+  ratingStarIcon: {
+    marginRight: 2,
   },
 });

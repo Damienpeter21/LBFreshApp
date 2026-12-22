@@ -26,7 +26,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
   loading = false,
   disabled = false,
 }) => {
-  const { colors, isDark } = useTheme();
+  const { isDark } = useTheme();
 
   return (
     <TouchableOpacity
@@ -35,11 +35,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
       disabled={disabled || loading}
       style={[
         styles.button,
-        {
-          backgroundColor: isDark ? '#1F1F1F' : '#FFFFFF',
-          borderColor: isDark ? '#3C4043' : '#DADCE0',
-          shadowColor: '#000000',
-        },
+        isDark ? styles.buttonDark : styles.buttonLight,
         disabled && styles.disabled,
       ]}
     >
@@ -58,9 +54,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
           <Text
             style={[
               styles.buttonText,
-              {
-                color: isDark ? '#E8EAED' : '#3C4043',
-              },
+              isDark ? styles.buttonTextDark : styles.buttonTextLight,
             ]}
           >
             {title}
@@ -80,10 +74,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     width: '100%',
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
     shadowRadius: 3,
     elevation: 1,
+  },
+  buttonDark: {
+    backgroundColor: '#1F1F1F',
+    borderColor: '#3C4043',
+  },
+  buttonLight: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#DADCE0',
+  },
+  buttonTextDark: {
+    color: '#E8EAED',
+  },
+  buttonTextLight: {
+    color: '#3C4043',
   },
   contentRow: {
     flexDirection: 'row',

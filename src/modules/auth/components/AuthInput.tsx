@@ -14,12 +14,24 @@ interface AuthInputProps extends TextInputProps {
   label: string;
   iconName?: string;
   error?: string;
+  /** Set to true to highlight border red without displaying an error message below */
+  hasError?: boolean;
+  /** Optional prefix text such as +91 for phone inputs */
+  prefix?: string;
+  /** Optional custom right-hand component (e.g. verified badge, verify button) */
+  rightComponent?: React.ReactNode;
+  /** Optional ref forwarded to the underlying TextInput */
+  inputRef?: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }
 
 export const AuthInput: React.FC<AuthInputProps> = ({
   label,
   iconName,
   error,
+  hasError,
+  prefix,
+  rightComponent,
+  inputRef,
   secureTextEntry,
   style,
   ...props
@@ -39,7 +51,7 @@ export const AuthInput: React.FC<AuthInputProps> = ({
           styles.inputWrapper,
           {
             backgroundColor: colors.surface,
-            borderColor: error
+            borderColor: error || hasError
               ? colors.error
               : isFocused
               ? colors.primary
@@ -57,7 +69,15 @@ export const AuthInput: React.FC<AuthInputProps> = ({
           />
         )}
 
+        {prefix && (
+          <View style={styles.prefixContainer}>
+            <Text style={[styles.prefixText, { color: colors.textPrimary }]}>{prefix}</Text>
+            <View style={[styles.prefixDivider, { backgroundColor: colors.divider }]} />
+          </View>
+        )}
+
         <TextInput
+          ref={inputRef}
           style={[
             styles.input,
             {
@@ -85,11 +105,13 @@ export const AuthInput: React.FC<AuthInputProps> = ({
             />
           </TouchableOpacity>
         )}
+
+        {rightComponent}
       </View>
 
       {error ? (
         <View style={styles.errorRow}>
-          <Ionicons name="alert-circle-outline" size={13} color={colors.error} style={{ marginRight: 4 }} />
+          <Ionicons name="alert-circle-outline" size={13} color={colors.error} style={styles.errorIcon} />
           <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
         </View>
       ) : null}
@@ -99,37 +121,55 @@ export const AuthInput: React.FC<AuthInputProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    marginBottom: 14,
+    marginBottom: 11,
   },
   label: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
-    marginBottom: 6,
-    letterSpacing: 0.2,
+    marginBottom: 5,
+    letterSpacing: 0.15,
   },
   inputWrapper: {
-    height: 52,
-    borderWidth: 1.5,
+    height: 44,
+    borderWidth: 1.3,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
+    paddingHorizontal: 11,
   },
   leadingIcon: {
-    marginRight: 10,
+    marginRight: 8,
+  },
+  prefixContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginRight: 6,
+  },
+  prefixText: {
+    fontSize: 14,
+    fontWeight: '700',
+    marginRight: 6,
+  },
+  prefixDivider: {
+    width: 1,
+    height: 16,
   },
   input: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '500',
     paddingVertical: 0,
+    includeFontPadding: false,
   },
   eyeButton: {
-    padding: 6,
+    padding: 4,
   },
   errorRow: {
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 5,
+  },
+  errorIcon: {
+    marginRight: 4,
   },
   errorText: {
     fontSize: 12,

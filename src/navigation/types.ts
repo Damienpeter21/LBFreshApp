@@ -7,6 +7,8 @@ export type AuthStackParamList = {
   Login: { redirectTo?: keyof RootStackParamList } | undefined;
   Register: { redirectTo?: keyof RootStackParamList } | undefined;
   ForgotPassword: undefined;
+  ForgotPasswordOtp: undefined;
+  ResetPassword: undefined;
 };
 
 export type RootStackParamList = {
@@ -19,17 +21,32 @@ export type RootStackParamList = {
         categoryName?: string;
         searchQuery?: string;
         products?: Product[];
+        productIds?: (number | string)[];
         categories?: Category[];
       }
     | undefined;
   ProductDetails: { product: Product };
   Cart: undefined;
+  Checkout: undefined;
+  Payment: {
+    orderPayload?: any;
+    orderId?: number;
+    totalAmount: number;
+    subtotal: number;
+    shippingFee?: number;
+    carrierId?: number;
+    discount?: number;
+    couponCode?: string;
+  };
   Profile: undefined;
+  EditProfile: undefined;
+  Notifications: undefined;
   Wishlist: undefined;
   AddressList: undefined;
   AddressForm: { addressToEdit?: SavedAddress; returnTo?: keyof RootStackParamList } | undefined;
   Orders: undefined;
   OrderDetails: { order: Order };
+  HelpAndLegal: { initialTab?: 'support' | 'terms' | 'privacy' } | undefined;
   Auth: { screen?: keyof AuthStackParamList; params?: any } | undefined;
 };
 

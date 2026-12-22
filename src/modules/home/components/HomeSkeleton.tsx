@@ -1,15 +1,18 @@
 import React from 'react';
-import { Dimensions, ScrollView, StyleSheet, View } from 'react-native';
+import { Dimensions, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Skeleton } from '../../../components';
 import { useTheme } from '../../../theme';
 import { ProductCardSkeleton } from '../../products/components/ProductCardSkeleton';
+import { getBannerDimensions } from './BannerSlider';
 
 const { width } = Dimensions.get('window');
 const GRID_CARD_WIDTH = (width - 36) / 2;
 const HORIZONTAL_CARD_WIDTH = 165;
 
 export const HomeSkeleton: React.FC = () => {
-  const { spacing, borderRadius } = useTheme();
+  const { spacing } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const { cardHeight } = getBannerDimensions(windowWidth, 2);
 
   return (
     <View style={styles.container}>
@@ -17,9 +20,14 @@ export const HomeSkeleton: React.FC = () => {
       <View style={[styles.bannerWrapper, { marginHorizontal: spacing.md }]}>
         <Skeleton
           width="100%"
-          height={145}
-          borderRadius={borderRadius.lg}
+          height={cardHeight}
+          borderRadius={20}
         />
+        <View style={styles.bannerDotsRow}>
+          <Skeleton width={22} height={5} borderRadius={3} />
+          <Skeleton width={6} height={5} borderRadius={3} />
+          <Skeleton width={6} height={5} borderRadius={3} />
+        </View>
       </View>
 
       {/* 2. Explore Categories Skeleton Chips */}
@@ -34,14 +42,11 @@ export const HomeSkeleton: React.FC = () => {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={[styles.categoryRow, { paddingHorizontal: spacing.md }]}
         >
-          {[80, 95, 75, 110, 85, 90].map((pillWidth, idx) => (
-            <Skeleton
-              key={`cat_skel_${idx}`}
-              width={pillWidth}
-              height={34}
-              borderRadius={17}
-              style={{ marginRight: 8 }}
-            />
+          {[1, 2, 3, 4, 5].map(idx => (
+            <View key={`cat_skel_${idx}`} style={styles.catSkeletonItem}>
+              <Skeleton width={84} height={84} borderRadius={18} style={styles.catSkeletonThumb} />
+              <Skeleton width={70} height={12} borderRadius={4} />
+            </View>
           ))}
         </ScrollView>
       </View>
@@ -59,7 +64,7 @@ export const HomeSkeleton: React.FC = () => {
           contentContainerStyle={[styles.horizontalProducts, { paddingHorizontal: spacing.md }]}
         >
           {[1, 2, 3].map(i => (
-            <View key={`deal_skel_${i}`} style={{ marginRight: 10 }}>
+            <View key={`deal_skel_${i}`} style={styles.dealSkeletonItem}>
               <ProductCardSkeleton cardWidth={HORIZONTAL_CARD_WIDTH} />
             </View>
           ))}
@@ -88,7 +93,15 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   bannerWrapper: {
-    marginVertical: 8,
+    marginVertical: 10,
+    paddingVertical: 4,
+  },
+  bannerDotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 10,
+    gap: 5,
   },
   categorySection: {
     marginVertical: 10,
@@ -106,6 +119,17 @@ const styles = StyleSheet.create({
   categoryRow: {
     flexDirection: 'row',
     paddingVertical: 2,
+  },
+  catSkeletonItem: {
+    alignItems: 'center',
+    width: 92,
+    marginRight: 12,
+  },
+  catSkeletonThumb: {
+    marginBottom: 7,
+  },
+  dealSkeletonItem: {
+    marginRight: 10,
   },
   horizontalProducts: {
     flexDirection: 'row',

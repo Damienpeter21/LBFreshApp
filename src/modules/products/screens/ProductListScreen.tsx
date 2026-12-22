@@ -3,6 +3,7 @@ import {
   Dimensions,
   FlatList,
   Modal,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
@@ -23,7 +24,7 @@ import { mapOdooProductToProduct } from '../utils/productMapper';
 import {
   getAllProducts,
   getProductsByCategory,
-  searchProducts,
+  getProductsByProductIds,
 } from '../services/ProductActions';
 import { getProductCategoriesData } from '../../home/services/HomeActions';
 
@@ -37,6 +38,7 @@ interface ProductListScreenProps {
   initialCategoryName?: string;
   initialSearchQuery?: string;
   products?: Product[];
+  productIds?: (number | string)[];
   categories?: Category[];
   onBack: () => void;
   onNavigateToProductDetails: (product: Product) => void;
@@ -49,6 +51,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
   initialCategoryName = '',
   initialSearchQuery = '',
   products: initialProducts,
+  productIds: initialProductIds,
   categories: initialCategories,
   onBack,
   onNavigateToProductDetails,
@@ -56,7 +59,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
   onRequireAuth,
 }) => {
   const insets = useSafeAreaInsets();
-  const { colors, spacing, borderRadius } = useTheme();
+  const { colors, borderRadius } = useTheme();
   const { isAuthenticated } = useAuth();
   const { totalQuantity, totalAmount } = useCart();
   const categoryListRef = React.useRef<FlatList>(null);
@@ -92,7 +95,10 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
   const activeCategories = useMemo(() => {
     const allTab: Category = {
       id: 'all',
-      name: 'All Products',
+      name:
+        initialProductIds && initialProductIds.length > 0 && initialCategoryName
+          ? initialCategoryName
+          : 'All Products',
       itemCount: 0,
       iconName: 'grid-outline',
     };
@@ -100,7 +106,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
       ? categoriesList
       : (Array.isArray(initialCategories) ? initialCategories : []);
     return [allTab, ...list];
-  }, [categoriesList, initialCategories]);
+  }, [categoriesList, initialCategories, initialProductIds, initialCategoryName]);
 
   // Synchronize initial props
   useEffect(() => {
@@ -129,7 +135,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
               animated: true,
               viewPosition: 0.5,
             });
-          } catch (_) {}
+          } catch {}
         }, 120);
       }
     }
@@ -157,6 +163,9 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
       let res: any;
       if (selectedCategory && selectedCategory !== 'all') {
         res = await getProductsByCategory(selectedCategory);
+      } else if (initialProductIds && initialProductIds.length > 0) {
+        // Query product.product table for banner trigger_product_ids
+        res = await getProductsByProductIds(initialProductIds);
       } else {
         res = await getAllProducts();
       }
@@ -170,7 +179,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedCategory]);
+  }, [selectedCategory, initialProductIds]);
 
   // Fetch category-wise products via Odoo JSON-RPC API whenever category changes
   useEffect(() => {
@@ -234,8 +243,6 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
 
     return result;
   }, [loadedProducts, searchQuery, sortBy]);
-
-  const activeFiltersCount = sortBy !== 'relevance' ? 1 : 0;
 
   const resetAllFilters = () => {
     setSelectedCategory('all');
@@ -320,7 +327,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
         {/* Expandable Search Input */}
         {showSearch && (
           <View style={[styles.searchRow, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
-            <Ionicons name="search-outline" size={16} color={colors.primary} style={{ marginRight: 8 }} />
+            <Ionicons name="search-outline" size={16} color={colors.primary} style={styles.searchIcon} />
             <TextInput
               style={[styles.searchInput, { color: colors.textPrimary }]}
               placeholder="Search for products, brands and more..."
@@ -374,9 +381,9 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
                   <Text
                     style={[
                       styles.catTabText,
+                      isSelected ? styles.tabSelectedText : styles.tabDefaultText,
                       {
                         color: isSelected ? colors.onPrimary : colors.textPrimary,
-                        fontWeight: isSelected ? '800' : '600',
                       },
                     ]}
                   >
@@ -396,7 +403,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
             style={[styles.filterBtn, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}
             activeOpacity={0.75}
           >
-            <Ionicons name="swap-vertical" size={14} color={colors.primary} style={{ marginRight: 4 }} />
+            <Ionicons name="swap-vertical" size={14} color={colors.primary} style={styles.sortIconLeft} />
             <Text style={[styles.filterBtnText, { color: colors.textPrimary }]}>
               {sortBy === 'relevance'
                 ? 'Sort'
@@ -408,7 +415,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
                       ? 'Top Rated'
                       : 'Discount'}
             </Text>
-            <Ionicons name="chevron-down" size={12} color={colors.textSecondary} style={{ marginLeft: 3 }} />
+            <Ionicons name="chevron-down" size={12} color={colors.textSecondary} style={styles.sortIconRight} />
           </TouchableOpacity>
 
           {/* Results Count */}
@@ -450,6 +457,10 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
           data={filteredProducts}
           keyExtractor={(item, index) => (item?.id ? String(item.id) : `prod_${index}`)}
           numColumns={2}
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
           columnWrapperStyle={styles.columnWrapper}
           contentContainerStyle={[
             styles.listContent,
@@ -502,7 +513,7 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
             style={styles.viewCartButton}
           >
             <Text style={[styles.viewCartText, { color: colors.onPrimary }]}>View Cart</Text>
-            <Ionicons name="cart" size={16} color={colors.onPrimary} style={{ marginLeft: 6 }} />
+            <Ionicons name="cart" size={16} color={colors.onPrimary} style={styles.viewCartIcon} />
             <Ionicons name="chevron-forward" size={14} color={colors.onPrimary} />
           </TouchableOpacity>
         </View>
@@ -551,9 +562,9 @@ export const ProductListScreen: React.FC<ProductListScreenProps> = ({
                   <Text
                     style={[
                       styles.sortOptionText,
+                      isChosen ? styles.sortOptionChosen : styles.sortOptionDefault,
                       {
                         color: isChosen ? colors.primary : colors.textPrimary,
-                        fontWeight: isChosen ? '800' : '500',
                       },
                     ]}
                   >
@@ -812,5 +823,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     justifyContent: 'space-between',
     paddingTop: 8,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  tabSelectedText: {
+    fontWeight: '800',
+  },
+  tabDefaultText: {
+    fontWeight: '600',
+  },
+  sortIconLeft: {
+    marginRight: 4,
+  },
+  sortIconRight: {
+    marginLeft: 3,
+  },
+  viewCartIcon: {
+    marginLeft: 6,
+  },
+  sortOptionChosen: {
+    fontWeight: '800',
+  },
+  sortOptionDefault: {
+    fontWeight: '500',
   },
 });

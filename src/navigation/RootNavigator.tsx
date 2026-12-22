@@ -6,6 +6,8 @@ import { OrderDetailsScreen, OrdersScreen } from '../modules/orders';
 import {
   CartScreen,
   CategoriesScreen,
+  CheckoutScreen,
+  PaymentScreen,
   ProductDetailsScreen,
   ProductListScreen,
   WishlistScreen,
@@ -13,11 +15,16 @@ import {
 import {
   AddressFormScreen,
   AddressListScreen,
+  EditProfileScreen,
+  HelpAndLegalScreen,
+  NotificationsScreen,
   ProfileScreen,
 } from '../modules/profile';
 import { SplashScreen } from '../modules/splash';
+import { LocationPickerModal } from '../modules/location';
 import { AuthNavigator } from './AuthNavigator';
 import { RootScreenProps, RootStackParamList } from './types';
+import { Order } from '../modules/orders/types';
 
 const RootStack = createStackNavigator<RootStackParamList>();
 
@@ -49,8 +56,8 @@ export const RootNavigator: React.FC = () => {
               onNavigateToProductList={params =>
                 props.navigation.navigate('ProductList', params)
               }
-              onNavigateToCategories={() =>
-                props.navigation.navigate('Categories')
+              onNavigateToCategories={categories =>
+                props.navigation.navigate('Categories', { categories })
               }
               onNavigateToCart={() => props.navigation.navigate('Cart')}
               onNavigateToProfile={() => props.navigation.navigate('Profile')}
@@ -86,6 +93,7 @@ export const RootNavigator: React.FC = () => {
               initialCategoryName={props.route.params?.categoryName}
               initialSearchQuery={props.route.params?.searchQuery}
               products={props.route.params?.products}
+              productIds={props.route.params?.productIds}
               categories={props.route.params?.categories}
               onBack={() => props.navigation.goBack()}
               onNavigateToProductDetails={product =>
@@ -107,10 +115,7 @@ export const RootNavigator: React.FC = () => {
               onBack={() => props.navigation.goBack()}
               onNavigateToCart={() => props.navigation.navigate('Cart')}
               onRequireAuthForCheckout={() =>
-                props.navigation.navigate('Auth', {
-                  screen: 'Login',
-                  params: { redirectTo: 'Cart' },
-                })
+                props.navigation.navigate('Auth', { screen: 'Login' })
               }
             />
           )}
@@ -122,12 +127,64 @@ export const RootNavigator: React.FC = () => {
             <CartScreen
               onBack={() => props.navigation.goBack()}
               onNavigateToShop={() => props.navigation.navigate('Home')}
+              onNavigateToCheckout={() => props.navigation.navigate('Checkout')}
+              onNavigateToAddAddress={() => props.navigation.navigate('AddressForm')}
               onRequireAuthForCheckout={() =>
                 props.navigation.navigate('Auth', {
                   screen: 'Login',
                   params: { redirectTo: 'Cart' },
                 })
               }
+            />
+          )}
+        </RootStack.Screen>
+
+        {/* 3.2 Checkout Screen */}
+        <RootStack.Screen name="Checkout">
+          {(props: RootScreenProps<'Checkout'>) => (
+            <CheckoutScreen
+              onBack={() => props.navigation.goBack()}
+              onNavigateToAddresses={() =>
+                props.navigation.navigate('AddressList')
+              }
+              onNavigateToAddAddress={() =>
+                props.navigation.navigate('AddressForm')
+              }
+              onNavigateToEditAddress={address =>
+                props.navigation.navigate('AddressForm', {
+                  addressToEdit: address,
+                })
+              }
+              onNavigateToPayment={params =>
+                props.navigation.navigate('Payment', params)
+              }
+            />
+          )}
+        </RootStack.Screen>
+
+        {/* 3.4 Payment Screen */}
+        <RootStack.Screen name="Payment">
+          {(props: RootScreenProps<'Payment'>) => (
+            <PaymentScreen
+              orderId={props.route.params.orderId}
+              totalAmount={props.route.params.totalAmount}
+              subtotal={props.route.params.subtotal}
+              shippingFee={props.route.params.shippingFee}
+              carrierId={props.route.params.carrierId}
+              discount={props.route.params.discount}
+              couponCode={props.route.params.couponCode}
+              onBack={() => props.navigation.goBack()}
+              onOrderSuccess={(confirmedOrder: Order) => {
+                props.navigation.reset({
+                  index: 2,
+                  routes: [
+                    { name: 'Home' },
+                    { name: 'Orders' },
+                    { name: 'OrderDetails', params: { order: confirmedOrder } },
+                  ],
+                });
+              }}
+              onNavigateToShop={() => props.navigation.navigate('Home')}
             />
           )}
         </RootStack.Screen>
@@ -145,6 +202,33 @@ export const RootNavigator: React.FC = () => {
                 props.navigation.navigate('AddressList')
               }
               onNavigateToWishlist={() => props.navigation.navigate('Wishlist')}
+              // Profile editing disabled for now
+              onNavigateToEditProfile={undefined}
+              onNavigateToNotifications={() =>
+                props.navigation.navigate('Notifications')
+              }
+              onNavigateToHelpAndLegal={initialTab =>
+                props.navigation.navigate('HelpAndLegal', { initialTab })
+              }
+            />
+          )}
+        </RootStack.Screen>
+
+        {/* 4.2 Edit Profile Screen */}
+        <RootStack.Screen name="EditProfile">
+          {(props: RootScreenProps<'EditProfile'>) => (
+            <EditProfileScreen
+              onBack={() => props.navigation.goBack()}
+            />
+          )}
+        </RootStack.Screen>
+
+        {/* 4.4 Notifications Screen */}
+        <RootStack.Screen name="Notifications">
+          {(props: RootScreenProps<'Notifications'>) => (
+            <NotificationsScreen
+              onBack={() => props.navigation.goBack()}
+              onNavigateToOrders={() => props.navigation.navigate('Orders')}
             />
           )}
         </RootStack.Screen>
@@ -159,6 +243,9 @@ export const RootNavigator: React.FC = () => {
               }
               onNavigateToShop={() => props.navigation.navigate('Home')}
               onNavigateToCart={() => props.navigation.navigate('Cart')}
+              onRequireAuth={() =>
+                props.navigation.navigate('Auth', { screen: 'Login' })
+              }
             />
           )}
         </RootStack.Screen>
@@ -201,6 +288,9 @@ export const RootNavigator: React.FC = () => {
               onNavigateToOrderDetails={order =>
                 props.navigation.navigate('OrderDetails', { order })
               }
+              onNavigateToLogin={() =>
+                props.navigation.navigate('Auth', { screen: 'Login' })
+              }
             />
           )}
         </RootStack.Screen>
@@ -210,6 +300,16 @@ export const RootNavigator: React.FC = () => {
           {(props: RootScreenProps<'OrderDetails'>) => (
             <OrderDetailsScreen
               order={props.route.params.order}
+              onBack={() => props.navigation.goBack()}
+            />
+          )}
+        </RootStack.Screen>
+
+        {/* 6.8 Help & Legal (Terms & Conditions, 24/7 Support) */}
+        <RootStack.Screen name="HelpAndLegal">
+          {(props: RootScreenProps<'HelpAndLegal'>) => (
+            <HelpAndLegalScreen
+              initialTab={props.route.params?.initialTab}
               onBack={() => props.navigation.goBack()}
             />
           )}
@@ -236,6 +336,7 @@ export const RootNavigator: React.FC = () => {
           )}
         </RootStack.Screen>
       </RootStack.Navigator>
+      <LocationPickerModal />
     </NavigationContainer>
   );
 };

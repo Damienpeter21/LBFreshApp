@@ -1,27 +1,70 @@
 import React from 'react';
-import { ActivityIndicator, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { IMAGES } from '../../../assets';
 import { useTheme } from '../../../theme';
 import { useAuth } from '../../auth';
 import { useCart } from '../../products';
-import { LocationPickerModal, useLocation } from '../../location';
+import { useAddress } from '../../profile';
+import { useLocation } from '../../location';
 
 interface HomeHeaderProps {
   onPressCart: () => void;
   onPressProfile: () => void;
+  onRequireAuth?: () => void;
 }
 
 export const HomeHeader: React.FC<HomeHeaderProps> = ({
   onPressCart,
   onPressProfile,
+  onRequireAuth,
 }) => {
   const insets = useSafeAreaInsets();
   const { colors, borderRadius, isDark, toggleTheme } = useTheme();
   const { user, isAuthenticated } = useAuth();
   const { totalQuantity } = useCart();
   const { location, openLocationPicker } = useLocation();
+  const { selectedAddress } = useAddress();
+
+  const handleLocationOrLogoPress = () => {
+    if (!isAuthenticated) {
+      if (onRequireAuth) {
+        onRequireAuth();
+      } else {
+        onPressProfile();
+      }
+      return;
+    }
+    openLocationPicker();
+  };
+
+  const displayAddress = React.useMemo(() => {
+    if (!isAuthenticated || !user) {
+      return 'Sign in to set location';
+    }
+    if (selectedAddress) {
+      const typeLabel = selectedAddress.type ? `${selectedAddress.type}: ` : '';
+      const locality = selectedAddress.streetArea || selectedAddress.city;
+      const flat = selectedAddress.flatNo ? `${selectedAddress.flatNo}, ` : '';
+      return `${typeLabel}${flat}${locality}`;
+    }
+    if (location?.shortAddress) {
+      return location.shortAddress;
+    }
+    if (location?.locality) {
+      return `${location.locality}, ${location.city}`;
+    }
+    return 'Select Delivery Location';
+  }, [isAuthenticated, user, selectedAddress, location?.shortAddress, location?.locality, location?.city]);
+
+  const addressIcon = !isAuthenticated
+    ? 'location-outline'
+    : selectedAddress?.type === 'WORK'
+    ? 'briefcase'
+    : selectedAddress?.type === 'HOME'
+    ? 'home'
+    : 'location-sharp';
 
   return (
     <View
@@ -37,7 +80,11 @@ export const HomeHeader: React.FC<HomeHeaderProps> = ({
       <View style={styles.topRow}>
         {/* Brand & Live GPS Location Selector */}
         <View style={styles.brandLocationSection}>
-          <View style={styles.brandRow}>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={handleLocationOrLogoPress}
+            style={styles.brandRow}
+          >
             <View style={[styles.headerLogoBadge, { backgroundColor: colors.primaryVariant }]}>
               <Image
                 source={IMAGES.LOGO}
@@ -49,43 +96,36 @@ export const HomeHeader: React.FC<HomeHeaderProps> = ({
             <View style={[styles.superstorePill, { backgroundColor: colors.secondary }]}>
               <Text style={[styles.superstoreText, { color: colors.onSecondary }]}>BASKET</Text>
             </View>
-          </View>
+          </TouchableOpacity>
 
           <TouchableOpacity
             activeOpacity={0.7}
-            onPress={openLocationPicker}
+            onPress={handleLocationOrLogoPress}
             style={styles.locationSelector}
           >
-            {location.isLoading ? (
-              <ActivityIndicator
-                size="small"
-                color={colors.primary}
-                style={styles.loadingSpinner}
-              />
-            ) : (
-              <Ionicons
-                name={location.isLiveGps ? 'navigate' : 'location-sharp'}
-                size={14}
-                color={colors.primary}
-                style={styles.pinIcon}
-              />
-            )}
+            <Ionicons
+              name={addressIcon}
+              size={13.5}
+              color={colors.primary}
+              style={styles.pinIcon}
+            />
 
             <Text
               style={[
                 styles.locationText,
-                { color: colors.textPrimary },
+                { color: isAuthenticated ? colors.textPrimary : colors.primary },
               ]}
               numberOfLines={1}
             >
-              {location.shortAddress}
+              {displayAddress}
             </Text>
 
-            {location.isLiveGps && (
-              <View style={[styles.liveDot, { backgroundColor: colors.secondary }]} />
-            )}
-
-            <Ionicons name="chevron-down" size={13} color={colors.primary} style={styles.dropdownChevron} />
+            <Ionicons
+              name={isAuthenticated ? 'chevron-down' : 'chevron-forward'}
+              size={12}
+              color={colors.primary}
+              style={styles.dropdownChevron}
+            />
           </TouchableOpacity>
         </View>
 
@@ -162,9 +202,6 @@ export const HomeHeader: React.FC<HomeHeaderProps> = ({
           </TouchableOpacity>
         </View>
       </View>
-
-      {/* Location Picker Bottom Sheet Modal */}
-      <LocationPickerModal />
     </View>
   );
 };

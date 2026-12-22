@@ -2,8 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Dimensions,
   FlatList,
-  ActivityIndicator,
-  Image,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -13,17 +12,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { Skeleton } from '../../../components';
+import { Skeleton, SmartImage } from '../../../components';
 import { useTheme } from '../../../theme';
-import { useAuth } from '../../auth';
-import {
-  Category,
-  ProductCard,
-  Product,
-  mapOdooProductToProduct,
-  useCart,
-} from '../../products';
-import { searchProducts } from '../../products/services/ProductActions';
+import { Category, Product } from '../../products/types/product';
+import { ProductCard } from '../../products/components';
+import { mapOdooProductToProduct, resolveProductImageUrls } from '../../products/utils/productMapper';
+import { useCart } from '../../products/context/CartContext';
+import { getAllProducts, searchProducts } from '../../products/services/ProductActions';
 import {
   BannerSlider,
   CategoryList,
@@ -31,15 +26,22 @@ import {
   HomeSkeleton,
   SearchBar,
 } from '../components';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
+import { storage } from '../../../storage';
 //API Calls
 import {
+  DEFAULT_ACTIVE_CATEGORIES,
+  getCachedBannerImages,
   getDealoftheDay,
   getNewArrival,
   getPopularProducts,
   getProductCategoriesData,
-  homeBanner,
+  homeBannerImagesBatch,
+  homeBannerMetadata,
 } from '../services/HomeActions';
+
+const HOME_PAGE_CACHE_KEY = '@lb_fresh_home_page_data_v2';
+const LEGACY_HOME_PAGE_CACHE_KEY = '@lb_fresh_home_page_data_cache';
 
 const { width } = Dimensions.get('window');
 const GRID_CARD_WIDTH = (width - 36) / 2;
@@ -52,9 +54,10 @@ interface HomeScreenProps {
     categoryName?: string;
     searchQuery?: string;
     products?: Product[];
+    productIds?: (number | string)[];
     categories?: Category[];
   }) => void;
-  onNavigateToCategories?: () => void;
+  onNavigateToCategories?: (categories?: Category[]) => void;
   onNavigateToCart: () => void;
   onNavigateToProfile: () => void;
   onRequireAuth: () => void;
@@ -70,82 +73,396 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const { colors, spacing, borderRadius } = useTheme();
-  const { isAuthenticated } = useAuth();
   const { totalQuantity, totalAmount } = useCart();
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [searchLoading, setSearchLoading] = useState<boolean>(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
+  const isFocused = useIsFocused();
   const [pageLoading, setPageLoading] = useState<boolean>(true);
+  const [bannersLoading, setBannersLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [selectedCategoryTab, setSelectedCategoryTab] = useState<string>('');
 
   //#region get data
+  const lastFetchTimeRef = React.useRef<number>(0);
+  const isFetchingRef = React.useRef<boolean>(false);
+  const bannerStreamIdRef = React.useRef<number>(0);
+  const bannersCountRef = React.useRef<number>(0);
+  const homePageDataRef = React.useRef<any[]>([]);
+
   const [homePageData, setHomePageData] = useState<{
     productCategories: any[];
     dealoftheday: any[];
     newarrivals: any[];
     popularProducts: any[];
+    allProducts: any[];
     banners: any[];
   }>({
-    productCategories: [],
+    productCategories: DEFAULT_ACTIVE_CATEGORIES,
     dealoftheday: [],
     newarrivals: [],
     popularProducts: [],
+    allProducts: [],
     banners: [],
   });
 
-  const getHomePageData = async (isRefresh = false) => {
+  // Helper to safely serialize lightweight data for AsyncStorage without oversized base64 memory spikes
+  const sanitizeDataForStorage = useCallback((data: any) => {
+    if (!data || typeof data !== 'object') return data;
+    const stripLargeBase64 = (url?: string) => {
+      if (!url || typeof url !== 'string') return undefined;
+      if (url.startsWith('http://') || url.startsWith('https://')) return url;
+      if (url.length < 2048) return url;
+      return undefined;
+    };
+    const sanitizeProduct = (p: any) => {
+      if (!p || typeof p !== 'object') return p;
+      const clean = { ...p };
+      delete clean.image_512;
+      delete clean.image_1920;
+      delete clean.image_1024;
+      delete clean.image_256;
+      delete clean.image_128;
+      return clean;
+    };
+    try {
+      return {
+        productCategories: Array.isArray(data.productCategories)
+          ? data.productCategories.slice(0, 50).map((c: any) => ({
+              id: c.id,
+              name: c.name,
+              complete_name: c.complete_name,
+              product_count: c.product_count,
+              imageUrl: stripLargeBase64(c.imageUrl),
+            }))
+          : [],
+        banners: Array.isArray(data.banners)
+          ? data.banners.slice(0, 20).map((b: any) => ({
+              id: b.id,
+              name: b.name,
+              program_type: b.program_type,
+              date_from: b.date_from,
+              date_to: b.date_to,
+              write_date: b.write_date,
+              trigger_product_ids: Array.isArray(b.trigger_product_ids)
+                ? b.trigger_product_ids
+                : undefined,
+              imageUrl: stripLargeBase64(b.imageUrl),
+            }))
+          : [],
+        dealoftheday: Array.isArray(data.dealoftheday)
+          ? data.dealoftheday.slice(0, 20).map(sanitizeProduct)
+          : [],
+        newarrivals: Array.isArray(data.newarrivals)
+          ? data.newarrivals.slice(0, 20).map(sanitizeProduct)
+          : [],
+        popularProducts: Array.isArray(data.popularProducts)
+          ? data.popularProducts.slice(0, 20).map(sanitizeProduct)
+          : [],
+        allProducts: Array.isArray(data.allProducts)
+          ? data.allProducts.slice(0, 30).map(sanitizeProduct)
+          : [],
+      };
+    } catch {
+      return data;
+    }
+  }, []);
+
+  const streamMissingBannerImages = useCallback(async (items: any[], streamId: number) => {
+    const missingIds = items
+      .filter(item => !item?.imageUrl && !item?.image_1920 && item?.id != null)
+      .map(item => item.id);
+    if (missingIds.length === 0) return;
+
+    const applyBatch = (batchMap: Record<string, string>) => {
+      if (streamId !== bannerStreamIdRef.current) return;
+      if (Object.keys(batchMap).length === 0) return;
+
+      homePageDataRef.current = homePageDataRef.current.map(banner => {
+        const loadedUrl = batchMap[String(banner.id)];
+        return loadedUrl && !banner.imageUrl ? { ...banner, imageUrl: loadedUrl } : banner;
+      });
+
+      setHomePageData(prev => ({
+        ...prev,
+        banners: prev.banners.map(banner => {
+          const loadedUrl = batchMap[String(banner.id)];
+          return loadedUrl && !banner.imageUrl ? { ...banner, imageUrl: loadedUrl } : banner;
+        }),
+      }));
+    };
+
+    const BATCH_SIZE = 2;
+    const chunks: Array<Array<number | string>> = [];
+    for (let i = 0; i < missingIds.length; i += BATCH_SIZE) {
+      chunks.push(missingIds.slice(i, i + BATCH_SIZE));
+    }
+
+    // Load first 2 hero banners immediately for fast time-to-first-image
+    if (chunks.length > 0) {
+      const heroMap = await homeBannerImagesBatch(chunks[0]);
+      applyBatch(heroMap);
+    }
+
+    // Load remaining banner batches concurrently so all slides hydrate fast without blocking
+    if (chunks.length > 1 && streamId === bannerStreamIdRef.current) {
+      await Promise.allSettled(
+        chunks.slice(1).map(async chunk => {
+          const map = await homeBannerImagesBatch(chunk);
+          applyBatch(map);
+        }),
+      );
+    }
+  }, []);
+
+  const getHomePageData = useCallback(async (isRefresh = false) => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
+
     if (isRefresh) {
       setRefreshing(true);
     } else {
-      setPageLoading(true);
+      // Only show full skeleton if we have zero loaded content yet
+      setHomePageData(curr => {
+        const hasExistingData =
+          (curr.productCategories?.length ?? 0) > 0 ||
+          (curr.dealoftheday?.length ?? 0) > 0 ||
+          (curr.newarrivals?.length ?? 0) > 0 ||
+          (curr.popularProducts?.length ?? 0) > 0 ||
+          (curr.allProducts?.length ?? 0) > 0;
+        if (!hasExistingData) {
+          setPageLoading(true);
+        }
+        return curr;
+      });
     }
+
     try {
       const [
-        categoriesresponse,
-        dealsofthedayresponse,
-        newarrivalsresponse,
-        popularproductsresponse,
-        bannersresponse,
-      ] = await Promise.all([
+        categoriesRes,
+        dealsRes,
+        newArrivalsRes,
+        popularRes,
+        bannersRes,
+        allProductsRes,
+      ] = await Promise.allSettled([
         getProductCategoriesData(),
         getDealoftheDay(),
         getNewArrival(),
         getPopularProducts(),
-        homeBanner(),
+        homeBannerMetadata(),
+        getAllProducts(50),
       ]);
 
-      setHomePageData({
-        productCategories: categoriesresponse?.result || [],
-        dealoftheday: dealsofthedayresponse?.result || [],
-        newarrivals: newarrivalsresponse?.result || [],
-        popularProducts: popularproductsresponse?.result || [],
-        banners: bannersresponse?.result || [],
+      const rawCategories =
+        categoriesRes.status === 'fulfilled' ? categoriesRes.value : null;
+      const categoriesData = Array.isArray(rawCategories?.result)
+        ? rawCategories.result
+        : Array.isArray(rawCategories)
+        ? rawCategories
+        : [];
+      if (categoriesRes.status === 'rejected') {
+        console.warn('[HomeScreen] Categories fetch rejected:', categoriesRes.reason);
+      }
+      const dealsData =
+        dealsRes.status === 'fulfilled' ? dealsRes.value?.result : [];
+      const newArrivalsData =
+        newArrivalsRes.status === 'fulfilled' ? newArrivalsRes.value?.result : [];
+      const popularRaw =
+        popularRes.status === 'fulfilled' ? popularRes.value?.result : [];
+      const popularData = Array.isArray(popularRaw)
+        ? popularRaw
+        : Array.isArray(popularRaw?.products)
+        ? popularRaw.products
+        : [];
+      const bannersData =
+        bannersRes.status === 'fulfilled' ? bannersRes.value?.result : [];
+      const allProductsRaw =
+        allProductsRes.status === 'fulfilled' ? allProductsRes.value?.result : [];
+      const allProductsData = Array.isArray(allProductsRaw)
+        ? allProductsRaw
+        : Array.isArray(allProductsRaw?.products)
+        ? allProductsRaw.products
+        : [];
+
+      // Compute resolved banners synchronously outside setState updater (React 19 defers updater execution)
+      const prevImageById = new Map<string, string>();
+      for (const oldBanner of homePageDataRef.current || []) {
+        if (oldBanner?.id != null && (oldBanner.imageUrl || oldBanner.image_1920)) {
+          prevImageById.set(String(oldBanner.id), oldBanner.imageUrl || oldBanner.image_1920);
+        }
+      }
+
+      const resolvedBanners =
+        Array.isArray(bannersData) && bannersData.length > 0
+          ? bannersData.map((b: any) => {
+              const preservedImg = prevImageById.get(String(b.id));
+              return !b.imageUrl && preservedImg ? { ...b, imageUrl: preservedImg } : b;
+            })
+          : homePageDataRef.current;
+
+      homePageDataRef.current = resolvedBanners;
+      bannersCountRef.current = resolvedBanners?.length ?? 0;
+
+      setHomePageData(prev => {
+        const updated = {
+          productCategories:
+            Array.isArray(categoriesData) && categoriesData.length > 0
+              ? categoriesData
+              : prev.productCategories,
+          dealoftheday:
+            Array.isArray(dealsData) && dealsData.length > 0
+              ? dealsData
+              : prev.dealoftheday,
+          newarrivals:
+            Array.isArray(newArrivalsData) && newArrivalsData.length > 0
+              ? newArrivalsData
+              : prev.newarrivals,
+          popularProducts:
+            Array.isArray(popularData) && popularData.length > 0
+              ? popularData
+              : prev.popularProducts,
+          allProducts:
+            Array.isArray(allProductsData) && allProductsData.length > 0
+              ? allProductsData
+              : prev.allProducts,
+          banners:
+            resolvedBanners.length > 0
+              ? resolvedBanners
+              : prev.banners,
+        };
+        // Persist lightweight sanitized data to local cache asynchronously
+        const sanitized = sanitizeDataForStorage(updated);
+        storage.setJson(HOME_PAGE_CACHE_KEY, sanitized).catch(() => {});
+        return updated;
       });
 
-      console.log('categoriesresponse', JSON.stringify(categoriesresponse, null, 2));
-      console.log('dealsofthedayresponse', JSON.stringify(dealsofthedayresponse, null, 2));
-      console.log('newarrivalsresponse', JSON.stringify(newarrivalsresponse, null, 2));
-      console.log('popularproductsresponse', JSON.stringify(popularproductsresponse, null, 2));
-      console.log('bannersresponse', JSON.stringify(bannersresponse, null, 2));
+      setBannersLoading(false);
+      if (resolvedBanners.length > 0) {
+        const streamId = ++bannerStreamIdRef.current;
+        streamMissingBannerImages(resolvedBanners, streamId).catch(() => {});
+      }
+      lastFetchTimeRef.current = Date.now();
     } catch (error) {
-      console.log('error fetching home data:', error);
+      console.warn('Error fetching home data:', error);
     } finally {
+      isFetchingRef.current = false;
+      setBannersLoading(false);
       setPageLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [sanitizeDataForStorage, streamMissingBannerImages]);
+
+  // 1. Instant Cache Restoration: loads immediately on startup without network delay
+  useEffect(() => {
+    let isMounted = true;
+    const restoreCachedHomeData = async () => {
+      // Proactively clear legacy bloated cache key so SQLite CursorWindow is clean
+      storage.delete(LEGACY_HOME_PAGE_CACHE_KEY).catch(() => {});
+      try {
+        const cached = await storage.getJson<any>(HOME_PAGE_CACHE_KEY);
+        if (cached && isMounted) {
+          let hydratedBanners = Array.isArray(cached.banners) ? cached.banners : [];
+          if (hydratedBanners.length > 0) {
+            const cachedBannerImgs = await getCachedBannerImages(hydratedBanners);
+            if (!isMounted) return;
+            hydratedBanners = hydratedBanners.map((b: any) => {
+              const imgUrl = b.imageUrl || cachedBannerImgs[String(b.id)];
+              return imgUrl ? { ...b, imageUrl: imgUrl } : b;
+            });
+            homePageDataRef.current = hydratedBanners;
+            bannersCountRef.current = hydratedBanners.length;
+            setBannersLoading(false);
+          }
+
+          setHomePageData(prev => ({
+            productCategories:
+              Array.isArray(cached.productCategories) && cached.productCategories.length > 0
+                ? cached.productCategories
+                : prev.productCategories,
+            dealoftheday:
+              Array.isArray(cached.dealoftheday) && cached.dealoftheday.length > 0
+                ? cached.dealoftheday
+                : prev.dealoftheday,
+            newarrivals:
+              Array.isArray(cached.newarrivals) && cached.newarrivals.length > 0
+                ? cached.newarrivals
+                : prev.newarrivals,
+            popularProducts:
+              Array.isArray(cached.popularProducts) && cached.popularProducts.length > 0
+                ? cached.popularProducts
+                : prev.popularProducts,
+            allProducts:
+              Array.isArray(cached.allProducts) && cached.allProducts.length > 0
+                ? cached.allProducts
+                : prev.allProducts,
+            banners:
+              hydratedBanners.length > 0
+                ? hydratedBanners
+                : prev.banners,
+          }));
+
+          const hasAnyData =
+            (cached.productCategories?.length ?? 0) > 0 ||
+            (cached.dealoftheday?.length ?? 0) > 0 ||
+            (cached.newarrivals?.length ?? 0) > 0 ||
+            (cached.popularProducts?.length ?? 0) > 0 ||
+            (cached.allProducts?.length ?? 0) > 0;
+          if (hasAnyData) {
+            setPageLoading(false);
+          }
+        }
+      } catch (err) {
+        console.warn('Could not restore cached home data:', err);
+      } finally {
+        // Fetch fresh data immediately on startup
+        if (isMounted) {
+          getHomePageData(false);
+        }
+      }
+    };
+
+    restoreCachedHomeData();
+    return () => {
+      isMounted = false;
+      bannerStreamIdRef.current += 1;
+    };
+  }, [getHomePageData]);
 
   useFocusEffect(
     useCallback(() => {
-      getHomePageData();
-    }, [])
+      setSelectedCategoryTab('all');
+      // Refresh in background if cache is older than 45 seconds or banners never loaded
+      if (Date.now() - lastFetchTimeRef.current > 45000 || bannersCountRef.current === 0) {
+        getHomePageData(false);
+      }
+    }, [getHomePageData])
   );
 
   const onRefresh = () => {
     getHomePageData(true);
   };
+
+  // Fallback: Ensure categories load even if initial multi-request had partial network failure
+  useEffect(() => {
+    if (!pageLoading && (homePageData.productCategories?.length ?? 0) === 0) {
+      getProductCategoriesData()
+        .then(res => {
+          const list = Array.isArray(res?.result) ? res.result : Array.isArray(res) ? res : [];
+          if (list.length > 0) {
+            setHomePageData(prev => ({
+              ...prev,
+              productCategories: list,
+            }));
+          }
+        })
+        .catch(err => {
+          console.warn('[HomeScreen] Category fallback fetch error:', err);
+        });
+    }
+  }, [pageLoading, homePageData.productCategories?.length]);
   //#endregion
 
   // 1. Deals of the Day (Live Odoo API)
@@ -171,6 +488,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
     return [] as Product[];
   }, [homePageData?.popularProducts]);
+
+  // 4. All Products (Live Odoo API)
+  const allProducts = useMemo(() => {
+    if (homePageData?.allProducts && homePageData.allProducts.length > 0) {
+      return homePageData.allProducts.map(mapOdooProductToProduct);
+    }
+    return [] as Product[];
+  }, [homePageData?.allProducts]);
 
   const [searchResults, setSearchResults] = useState<Product[]>([]);
 
@@ -229,6 +554,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <HomeHeader
         onPressCart={onNavigateToCart}
         onPressProfile={onNavigateToProfile}
+        onRequireAuth={onRequireAuth}
       />
 
       <ScrollView
@@ -276,7 +602,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             {/* Header */}
             <View style={[styles.searchDropdownHeader, { borderBottomColor: colors.border }]}>
               <View style={styles.dropdownHeaderLeft}>
-                <Ionicons name="search" size={15} color={colors.primary} style={{ marginRight: 6 }} />
+                <Ionicons name="search" size={15} color={colors.primary} style={styles.sectionIcon} />
                 <Text style={[styles.dropdownHeaderTitle, { color: colors.textPrimary }]}>
                   {searchLoading
                     ? 'Searching products...'
@@ -298,9 +624,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <View style={styles.searchSkeletonList}>
                 {[1, 2, 3].map(i => (
                   <View key={`skel_search_${i}`} style={styles.searchSkeletonRow}>
-                    <Skeleton width={44} height={44} borderRadius={borderRadius.sm} style={{ marginRight: 10 }} />
-                    <View style={{ flex: 1 }}>
-                      <Skeleton width="80%" height={14} borderRadius={4} style={{ marginBottom: 6 }} />
+                    <Skeleton width={44} height={44} borderRadius={borderRadius.sm} style={styles.searchSkelThumb} />
+                    <View style={styles.searchSkelLines}>
+                      <Skeleton width="80%" height={14} borderRadius={4} style={styles.searchSkelTopLine} />
                       <Skeleton width="40%" height={12} borderRadius={4} />
                     </View>
                   </View>
@@ -308,7 +634,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </View>
             ) : searchResults.length === 0 ? (
               <View style={styles.searchEmptyBox}>
-                <Ionicons name="cube-outline" size={30} color={colors.textSecondary} style={{ marginBottom: 6 }} />
+                <Ionicons name="cube-outline" size={30} color={colors.textSecondary} style={styles.searchEmptyIcon} />
                 <Text style={[styles.searchEmptyTitle, { color: colors.textPrimary }]}>
                   No products found
                 </Text>
@@ -323,6 +649,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   const unit = product.unit || (product as any).uom_name || '1 unit';
                   const categoryName = product.category || 'Grocery';
 
+                  const isLastSearchResult = index === Math.min(searchResults.length, 5) - 1;
+
                   return (
                     <TouchableOpacity
                       key={`search_item_${product.id}_${index}`}
@@ -330,23 +658,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       activeOpacity={0.75}
                       style={[
                         styles.searchResultRow,
+                        !isLastSearchResult && styles.searchResultBorder,
                         {
                           borderBottomColor: colors.border,
-                          borderBottomWidth: index === Math.min(searchResults.length, 5) - 1 ? 0 : 0.5,
                         },
                       ]}
                     >
                       {/* Product Thumbnail */}
                       <View style={[styles.itemThumbBox, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
-                        {product.imageUrl ? (
-                          <Image
-                            source={{ uri: product.imageUrl }}
-                            style={styles.itemThumbImage}
-                            resizeMode="contain"
-                          />
-                        ) : (
-                          <Ionicons name="basket-outline" size={20} color={colors.primary} />
-                        )}
+                        {(() => {
+                          const { primary, fallback } = resolveProductImageUrls(product);
+                          return (
+                            <SmartImage
+                              uri={primary}
+                              fallbackUri={fallback}
+                              style={styles.itemThumbImage}
+                              containerStyle={styles.itemThumbImage}
+                              resizeMode="contain"
+                              fallbackComponent={
+                                <Ionicons name="basket-outline" size={20} color={colors.primary} />
+                              }
+                            />
+                          );
+                        })()}
                       </View>
 
                       {/* Product Details */}
@@ -371,7 +705,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         <Text style={[styles.itemPriceText, { color: colors.primary }]}>
                           ₹{price}
                         </Text>
-                        <Ionicons name="chevron-forward" size={14} color={colors.textSecondary} style={{ marginLeft: 4 }} />
+                        <Ionicons name="chevron-forward" size={14} color={colors.textSecondary} style={styles.resultChevronIcon} />
                       </View>
                     </TouchableOpacity>
                   );
@@ -397,7 +731,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <Text style={[styles.viewAllResultsText, { color: colors.primary }]}>
                     View all {searchResults.length} results for "{searchQuery.trim()}"
                   </Text>
-                  <Ionicons name="arrow-forward" size={15} color={colors.primary} style={{ marginLeft: 6 }} />
+                  <Ionicons name="arrow-forward" size={15} color={colors.primary} style={styles.viewAllArrowIcon} />
                 </TouchableOpacity>
               </View>
             )}
@@ -410,22 +744,62 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         ) : (
           <>
             {/* Promotional Banner Slider */}
-            {homePageData?.banners && homePageData.banners.length > 0 && (
-              <BannerSlider banners={homePageData.banners} />
-            )}
+            <BannerSlider
+              banners={homePageData?.banners}
+              loading={bannersLoading}
+              isAutoPlayPaused={!isFocused}
+              onPressBanner={banner => {
+                const rawBanner = banner?.rawItem || banner;
+                const bannerTitle =
+                  rawBanner?.name ||
+                  rawBanner?.title ||
+                  banner?.name ||
+                  banner?.title ||
+                  'Promotional Products';
+                const triggerIds = Array.isArray(rawBanner?.trigger_product_ids)
+                  ? rawBanner.trigger_product_ids
+                  : Array.isArray(banner?.trigger_product_ids)
+                  ? banner.trigger_product_ids
+                  : [];
+
+                if (triggerIds.length > 0) {
+                  onNavigateToProductList({
+                    categoryName: bannerTitle,
+                    productIds: triggerIds,
+                  });
+                } else {
+                  onNavigateToProductList({
+                    categoryName: bannerTitle,
+                    ...(dealsOfTheDay.length > 0 ? { products: dealsOfTheDay } : {}),
+                  });
+                }
+              }}
+            />
 
             {/* Categories Bar - Navigates to dedicated Category Product Listing */}
             {(homePageData?.productCategories?.length ?? 0) > 0 && (
               <CategoryList
                 categories={homePageData.productCategories}
-                onSelectCategory={(categoryId, categoryName) =>
-                  onNavigateToProductList({ categoryId, categoryName })
-                }
+                selectedCategoryId={selectedCategoryTab}
+                onSelectCategory={(categoryId, categoryName) => {
+                  setSelectedCategoryTab(categoryId);
+                  onNavigateToProductList({
+                    categoryId,
+                    categoryName,
+                    ...(categoryId === 'all' && allProducts.length > 0
+                      ? { products: allProducts }
+                      : {}),
+                  });
+                }}
                 onViewAllCategories={() => {
                   if (onNavigateToCategories) {
-                    onNavigateToCategories();
+                    onNavigateToCategories(homePageData.productCategories);
                   } else {
-                    onNavigateToProductList({ categoryId: 'all', categoryName: 'All Categories' });
+                    onNavigateToProductList({
+                      categoryId: 'all',
+                      categoryName: 'Categories',
+                      ...(allProducts.length > 0 ? { products: allProducts } : {}),
+                    });
                   }
                 }}
               />
@@ -436,7 +810,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <View style={styles.sectionContainer}>
                 <View style={[styles.sectionHeaderRow, { paddingHorizontal: spacing.md }]}>
                   <View style={styles.sectionTitleWithIcon}>
-                    <Ionicons name="flame" size={19} color={colors.warning} style={{ marginRight: 6 }} />
+                    <Ionicons name="flame" size={19} color={colors.warning} style={styles.sectionIcon} />
                     <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                       Deals of the Day
                     </Text>
@@ -463,14 +837,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   showsHorizontalScrollIndicator={false}
                   data={dealsOfTheDay}
                   keyExtractor={item => `deal_${item.id}`}
+                  initialNumToRender={4}
+                  maxToRenderPerBatch={4}
+                  windowSize={3}
+                  removeClippedSubviews={Platform.OS === 'android'}
                   contentContainerStyle={[styles.horizontalProductsList, { paddingHorizontal: spacing.md }]}
                   renderItem={({ item }) => (
-                    <View style={{ marginRight: 10 }}>
+                    <View style={styles.horizontalCardItem}>
                       <ProductCard
                         product={item}
                         cardWidth={HORIZONTAL_CARD_WIDTH}
                         onPress={onNavigateToProductDetails}
-                        onRequireAuth={!isAuthenticated ? onRequireAuth : undefined}
+                        onRequireAuth={onRequireAuth}
                       />
                     </View>
                   )}
@@ -483,7 +861,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <View style={styles.sectionContainer}>
                 <View style={[styles.sectionHeaderRow, { paddingHorizontal: spacing.md }]}>
                   <View style={styles.sectionTitleWithIcon}>
-                    <Ionicons name="sparkles" size={17} color={colors.secondary} style={{ marginRight: 6 }} />
+                    <Ionicons name="sparkles" size={17} color={colors.secondary} style={styles.sectionIcon} />
                     <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                       New Arrivals
                     </Text>
@@ -506,13 +884,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </View>
 
                 <View style={styles.productGrid}>
-                  {newArrivals.map(item => (
+                  {newArrivals.slice(0, 8).map(item => (
                     <ProductCard
-                      key={item.id}
+                      key={`new_${item.id}`}
                       product={item}
                       cardWidth={GRID_CARD_WIDTH}
                       onPress={onNavigateToProductDetails}
-                      onRequireAuth={!isAuthenticated ? onRequireAuth : undefined}
+                      onRequireAuth={onRequireAuth}
                     />
                   ))}
                 </View>
@@ -524,7 +902,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <View style={styles.sectionContainer}>
                 <View style={[styles.sectionHeaderRow, { paddingHorizontal: spacing.md }]}>
                   <View style={styles.sectionTitleWithIcon}>
-                    <Ionicons name="trending-up" size={18} color={colors.primary} style={{ marginRight: 6 }} />
+                    <Ionicons name="trending-up" size={18} color={colors.primary} style={styles.sectionIcon} />
                     <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
                       Popular Products
                     </Text>
@@ -547,13 +925,54 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </View>
 
                 <View style={styles.productGrid}>
-                  {popularProducts.map(item => (
+                  {popularProducts.slice(0, 8).map(item => (
                     <ProductCard
                       key={`pop_${item.id}`}
                       product={item}
                       cardWidth={GRID_CARD_WIDTH}
                       onPress={onNavigateToProductDetails}
-                      onRequireAuth={!isAuthenticated ? onRequireAuth : undefined}
+                      onRequireAuth={onRequireAuth}
+                    />
+                  ))}
+                </View>
+              </View>
+            )}
+
+            {/* 🛒 Section 4: All Products */}
+            {allProducts.length > 0 && (
+              <View style={styles.sectionContainer}>
+                <View style={[styles.sectionHeaderRow, { paddingHorizontal: spacing.md }]}>
+                  <View style={styles.sectionTitleWithIcon}>
+                    <Ionicons name="grid" size={17} color={colors.primary} style={styles.sectionIcon} />
+                    <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
+                      All Products
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={() =>
+                      onNavigateToProductList({
+                        categoryId: 'all',
+                        categoryName: 'All Products',
+                        products: allProducts,
+                      })
+                    }
+                    style={styles.seeAllBtn}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.seeAllText, { color: colors.primary }]}>See All</Text>
+                    <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.productGrid}>
+                  {allProducts.map(item => (
+                    <ProductCard
+                      key={`all_${item.id}`}
+                      product={item}
+                      cardWidth={GRID_CARD_WIDTH}
+                      onPress={onNavigateToProductDetails}
+                      onRequireAuth={onRequireAuth}
                     />
                   ))}
                 </View>
@@ -590,7 +1009,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             style={styles.viewCartButton}
           >
             <Text style={[styles.viewCartText, { color: colors.onPrimary }]}>View Cart</Text>
-            <Ionicons name="cart" size={16} color={colors.onPrimary} style={{ marginLeft: 6 }} />
+            <Ionicons name="cart" size={16} color={colors.onPrimary} style={styles.floatingCartIcon} />
             <Ionicons name="chevron-forward" size={14} color={colors.onPrimary} />
           </TouchableOpacity>
         </View>
@@ -685,6 +1104,7 @@ const styles = StyleSheet.create({
   itemThumbImage: {
     width: '100%',
     height: '100%',
+    // resizeMode is set inline as "contain"
   },
   itemInfoCol: {
     flex: 1,
@@ -808,5 +1228,35 @@ const styles = StyleSheet.create({
   viewCartText: {
     fontSize: 14,
     fontWeight: '800',
+  },
+  sectionIcon: {
+    marginRight: 6,
+  },
+  searchSkelThumb: {
+    marginRight: 10,
+  },
+  searchSkelLines: {
+    flex: 1,
+  },
+  searchSkelTopLine: {
+    marginBottom: 6,
+  },
+  searchEmptyIcon: {
+    marginBottom: 6,
+  },
+  searchResultBorder: {
+    borderBottomWidth: 0.5,
+  },
+  resultChevronIcon: {
+    marginLeft: 4,
+  },
+  viewAllArrowIcon: {
+    marginLeft: 6,
+  },
+  horizontalCardItem: {
+    marginRight: 10,
+  },
+  floatingCartIcon: {
+    marginLeft: 6,
   },
 });
